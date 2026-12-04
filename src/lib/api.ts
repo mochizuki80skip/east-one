@@ -120,6 +120,8 @@ export type AuditEntry = {
   at: string;
   staff_id: number | null;
   staff_name: string;
+  /** 担当者の確かめ方（名前を選択・担当者番号） */
+  staff_how?: string;
   action: string;
   items: { op: string; target: string; fields?: string[] }[];
   extra?: Record<string, unknown>;

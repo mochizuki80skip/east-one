@@ -40,7 +40,7 @@ export default function OperatorChip() {
         </>
       ) : (
         <button onClick={() => askOperator()} className="rounded border border-white/50 px-2 py-0.5 hover:bg-white/15">
-          🪪 担当者を読み取る
+          🪪 担当者を選ぶ
         </button>
       )}
     </div>

@@ -204,13 +204,12 @@ switch ($action) {
         if ($method !== 'POST') fail(405, 'POST で送信してください。');
         require_login();
         require_ajax();
-        $code = trim((string)(body()['code'] ?? ''));
-        $staff = staff_by_code(db());
-        if ($code === '' || !isset($staff[$code])) {
+        $found = find_operator(db(), (string)(body()['code'] ?? ''));
+        if (!$found) {
             usleep(300000);
-            fail(404, '担当者番号が見つかりません。カードを読み取り直すか、番号を確かめてください。');
+            fail(404, '担当者が見つかりません。名前を選び直すか、番号を確かめてください。');
         }
-        json_out(['id' => (int)$staff[$code]['id'], 'name' => (string)$staff[$code]['name']]);
+        json_out(['id' => $found['id'], 'name' => $found['name']]);
     }
 
     case 'ensure_codes': {

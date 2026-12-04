@@ -272,15 +272,46 @@ function login_succeeded(PDO $pdo): void
 }
 
 // ---------------- 担当者（誰が操作したか） ----------------
-/** 在籍中で担当者番号のあるスタッフ（番号 → スタッフ） */
+/** 在籍中のスタッフ（担当者番号がまだ無い人がいれば、先に番号を振る） */
+function active_staff(PDO $pdo): array
+{
+    $load = function () use ($pdo): array {
+        $out = [];
+        foreach ($pdo->query("SELECT data FROM eo_docs WHERE coll = 'staff'") as $row) {
+            $s = json_decode($row['data'], true) ?: [];
+            if (($s['status'] ?? '在籍') === '在籍') $out[] = $s;
+        }
+        return $out;
+    };
+    $list = $load();
+    foreach ($list as $s) {
+        if (($s['code'] ?? '') === '') {
+            assign_staff_codes($pdo);
+            return $load();
+        }
+    }
+    return $list;
+}
+/** 在籍中のスタッフ（担当者番号 → スタッフ） */
 function staff_by_code(PDO $pdo): array
 {
     $out = [];
-    foreach ($pdo->query("SELECT data FROM eo_docs WHERE coll = 'staff'") as $row) {
-        $s = json_decode($row['data'], true) ?: [];
-        if (($s['code'] ?? '') !== '' && ($s['status'] ?? '在籍') === '在籍') $out[(string)$s['code']] = $s;
-    }
+    foreach (active_staff($pdo) as $s) if (($s['code'] ?? '') !== '') $out[(string)$s['code']] = $s;
     return $out;
+}
+/**
+ * 担当者を見つける。"id:12" は画面で名前を選んだとき、数字だけは担当者番号（カード・手入力）。
+ * @return array{id: int, name: string, how: string}|null
+ */
+function find_operator(PDO $pdo, string $value): ?array
+{
+    $value = trim($value);
+    if ($value === '') return null;
+    foreach (active_staff($pdo) as $s) {
+        if (str_starts_with($value, 'id:') && (string)($s['id'] ?? '') === substr($value, 3)) return ['id' => (int)$s['id'], 'name' => (string)$s['name'], 'how' => '名前を選択'];
+        if (($s['code'] ?? '') !== '' && (string)$s['code'] === $value) return ['id' => (int)$s['id'], 'name' => (string)$s['name'], 'how' => '担当者番号'];
+    }
+    return null;
 }
 
 /** 担当者番号がまだ無い（または重なっている）スタッフに、4 桁の番号を振る。振った人数を返す */
@@ -309,19 +340,20 @@ function assign_staff_codes(PDO $pdo): int
 
 /**
  * 書き込みの担当者を確かめる。
- *  - 担当者番号のあるスタッフがまだ 1 人もいない（使い始め）ときは、担当者なしで通す
+ *  - 在籍中のスタッフがまだ 1 人もいない（使い始め）ときは、担当者なしで通す
+ *  - "id:12" は画面で名前を選んだとき、数字だけは担当者番号
  *  - "system" は画面が自動で行う処理（データの形の移し替えなど）
  *  - それ以外は、在籍中のスタッフの担当者番号でなければ 428 を返す（画面が担当者の読み取りを求める）
- * @return array{id: int|null, name: string}
+ * @return array{id: int|null, name: string, how?: string}
  */
 function require_operator(PDO $pdo): array
 {
     $code = trim((string)(body()['operator'] ?? ''));
     if ($code === 'system') return ['id' => null, 'name' => '自動処理'];
-    $staff = staff_by_code($pdo);
-    if (!$staff) return ['id' => null, 'name' => '担当者未登録（使い始め）'];
-    if ($code !== '' && isset($staff[$code])) return ['id' => (int)$staff[$code]['id'], 'name' => (string)$staff[$code]['name']];
-    json_out(['error' => $code === '' ? '担当者の確認が必要です。' : '担当者番号が見つかりません。', 'need_operator' => true], 428);
+    if (!active_staff($pdo)) return ['id' => null, 'name' => '担当者未登録（使い始め）'];
+    $found = find_operator($pdo, $code);
+    if ($found) return $found;
+    json_out(['error' => $code === '' ? '担当者の確認が必要です。' : '担当者が見つかりません。', 'need_operator' => true], 428);
 }
 
 // ---------------- 操作履歴 ----------------
@@ -339,6 +371,7 @@ function audit_write(PDO $pdo, ?array $operator, string $action, array $items, a
         'at' => now(),
         'staff_id' => $operator['id'] ?? null,
         'staff_name' => $operator['name'] ?? '',
+        'staff_how' => $operator['how'] ?? '',
         'action' => $action,
         'items' => $items,
         'extra' => $extra,

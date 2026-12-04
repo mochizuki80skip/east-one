@@ -99,7 +99,10 @@ export default function HistoryView() {
             {shown.map((e) => (
               <tr key={e.id} className="align-top">
                 <td className={`${td} whitespace-nowrap text-xs`}>{e.at.slice(5, 16).replace("-", "/")}</td>
-                <td className={`${td} whitespace-nowrap`}>{e.staff_name || <span className="text-slate-400">—</span>}</td>
+                <td className={`${td} whitespace-nowrap`}>
+                  {e.staff_name || <span className="text-slate-400">—</span>}
+                  {e.staff_how && <div className="text-[10px] text-slate-400">{e.staff_how}</div>}
+                </td>
                 <td className={`${td} whitespace-nowrap`}>
                   <span
                     className={`rounded px-1.5 py-0.5 text-xs ${
