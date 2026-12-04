@@ -32,7 +32,7 @@ export default function CareManagersPrintView() {
         <Link href="/caremanagers/" className="text-sm text-brand-700 underline">
           ← ケアマネ一覧に戻る
         </Link>
-        <PrintButton />
+        <PrintButton what="ケアマネ一覧" />
         <span className="text-xs text-slate-500">印刷画面で「PDFに保存」を選ぶと PDF になります（用紙 A4 横）。</span>
       </div>
       {pages.map((rows, pi) => (

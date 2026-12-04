@@ -29,7 +29,13 @@ export default function CareManagersView() {
     await fn(fd);
     reload();
   };
-  const exportExcel = () => {
+  const exportExcel = async () => {
+    try {
+      await api.audit("書き出し（Excel）", "ケアマネ一覧");
+    } catch (e) {
+      window.alert((e as Error).message);
+      return;
+    }
     const storeName = new Map(stores.map((s) => [s.id, s.name]));
     const rows = careManagerTable(offices, cms, clients, (id) => storeName.get(id) ?? "", stores.length > 1);
     const bytes = buildXlsx("ケアマネ一覧", [[...CM_EXPORT_HEADER], ...rows], [30, 15, 15, 14, 15, 12, 50, 24]);

@@ -128,6 +128,11 @@ export async function deleteStaff(id: number) {
       .map((v) => put("vehicles", v.id, { ...v, driver_ids: joinList(splitList(v.driver_ids).filter((x) => x !== String(id))) })),
   ]);
 }
+/** 担当者番号を作り直す（担当者カードをなくしたとき）。前のカードは使えなくなる */
+export async function reissueStaffCode(id: number) {
+  const s = (await api.get<Staff>("staff", id))?.data;
+  if (s) await api.batch([put("staff", id, { ...s, code: "new" })]);
+}
 /** できることを一括で保存する（最新のデータを読み直し、できることだけ書き換える） */
 export async function saveStaffSkills(changes: { id: number; skills: string[] }[]) {
   if (!changes.length) return;
@@ -221,6 +226,7 @@ export async function migrateCareManagers(): Promise<number> {
         note: "",
       });
     }),
+    { system: true },
   );
   toCreate.forEach((name, i) => byKey.set(officeKey(name), { id: Number(created[i].id), name } as Office));
   const ops: BatchOp[] = [];
@@ -232,7 +238,7 @@ export async function migrateCareManagers(): Promise<number> {
       ops.push(put("care_managers", c.id, { ...c, office_id: o.id, office: o.name, phone: c.phone === officePhone ? "" : c.phone, fax: "" }));
     }
   }
-  await api.batch(ops);
+  await api.batch(ops, { system: true });
   return orphans.length;
 }
 

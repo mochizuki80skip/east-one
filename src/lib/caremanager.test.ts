@@ -38,3 +38,18 @@ test("Excel 出力: 正しい ZIP（CRC・中身）になっている", () => {
   assert.ok(text.includes("<v>3</v>"));
   if (process.env.XLSX_OUT) writeFileSync(process.env.XLSX_OUT, bytes);
 });
+
+import { buildUserPrompt, maskName } from "./report-text";
+
+test("AI に送る文に利用者の名前を入れない", () => {
+  assert.equal(maskName("山田さんは歩行が安定。花子さん笑顔。山田 花子様", "山田 花子"), "ご本人は歩行が安定。ご本人笑顔。ご本人");
+  const p = buildUserPrompt({
+    clientName: "山田 花子",
+    careLevel: "要支援1",
+    ym: "2026-11",
+    keywords: "山田さん ペダル20分",
+    notes: [{ date: "2026-11-02", session: "am", status: "present", reason: "", note: "花子さんは笑顔", trainer: "青木" }],
+  });
+  assert.ok(!p.includes("山田") && !p.includes("花子"), p);
+  assert.ok(p.includes("ご利用者様（要支援1）"));
+});

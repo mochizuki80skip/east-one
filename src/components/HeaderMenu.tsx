@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useEffect, useState } from "react";
 import { getSeenUpdateId, LATEST_UPDATE_ID } from "@/lib/updates";
 import LogoutButton from "./LogoutButton";
+import OperatorChip from "./OperatorChip";
 
 /** ヘッダーのメニュー。ログイン前は表示しない（AuthGate がログイン状態を知らせる） */
 export default function HeaderMenu() {
@@ -39,6 +40,9 @@ export default function HeaderMenu() {
         <Link href="/caremanagers/" className="hover:underline underline-offset-4">
           ケアマネ
         </Link>
+        <Link href="/history/" className="hover:underline underline-offset-4">
+          操作履歴
+        </Link>
         <Link href="/guide/" className="hover:underline underline-offset-4">
           使い方
         </Link>
@@ -47,6 +51,7 @@ export default function HeaderMenu() {
           {hasNew && <span className="ml-1 rounded bg-white px-1 text-[10px] font-bold text-red-600">NEW</span>}
         </Link>
       </nav>
+      <OperatorChip />
       <LogoutButton />
     </>
   );

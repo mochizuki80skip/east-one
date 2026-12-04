@@ -21,7 +21,12 @@ export default function AuthGate({ children }: { children: ReactNode }) {
         setState("out");
         if (e.status !== 401) setError(e.message);
       });
-    const onAuth = () => setState("out");
+    const onAuth = (e: Event) => {
+      setState("out");
+      // 自動ログアウトなど、理由があれば表示する
+      const msg = (e as CustomEvent<string>).detail;
+      if (typeof msg === "string" && msg && msg !== "ログインが必要です。") setError(msg);
+    };
     window.addEventListener("eo-auth-required", onAuth);
     return () => window.removeEventListener("eo-auth-required", onAuth);
   }, []);
@@ -88,7 +93,7 @@ export default function AuthGate({ children }: { children: ReactNode }) {
 function ServerCheckView({ check }: { check: ServerCheck | string }) {
   if (typeof check === "string") return <p className="break-all rounded bg-slate-50 p-2 text-xs text-red-700">{check}</p>;
   const rows: [string, boolean, string][] = [
-    ["PHP のバージョン", check.php_ok, check.php_ok ? check.php : `${check.php}（8.2 以上にしてください）`],
+    ["PHP のバージョン", check.php_ok, check.php_ok ? "使えます" : "古い版です（8.2 以上にしてください）"],
     ["api/config.php", check.config && !check.config_error, check.config_error ?? (check.config ? "あります" : "ありません（作成してください）")],
     ["ログインのパスワード", check.password_set, check.password_set ? "設定済み" : "config.php で設定してください"],
     ["データベース", check.database === "接続できます", check.database],

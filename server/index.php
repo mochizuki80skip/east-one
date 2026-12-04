@@ -47,9 +47,11 @@ foreach (['lib.php', 'report.php'] as $f) {
 
 require __DIR__ . '/lib.php';
 
-// 状態の確認（ログイン不要。パスワードなどの中身は返さない）
+// 状態の確認（ログイン不要。パスワードや PHP の版などの中身は返さない）
 if (($_GET['action'] ?? '') === 'check') {
-    json_out(server_check());
+    $check = server_check();
+    unset($check['php']);
+    json_out($check);
 }
 
 start_session();
@@ -63,17 +65,30 @@ switch ($action) {
         $password = (string)(body()['password'] ?? '');
         $expected = (string)(config()['password'] ?? '');
         if ($expected === '' || $expected === 'ここにパスワードを入れる') fail(500, 'config.php でパスワードを設定してください。');
+        $pdo = db();
+        // 続けて間違えたら、しばらくログインできないようにする（総当たり対策）
+        $locked = login_locked_for($pdo);
+        if ($locked > 0) {
+            fail(429, 'パスワードを続けて間違えたため、ログインを止めています。あと ' . (int)ceil($locked / 60) . ' 分ほど待ってからお試しください。');
+        }
         if (!hash_equals($expected, $password)) {
             usleep(800000);
+            $lock = login_failed($pdo);
+            audit_write($pdo, null, $lock ? 'ログイン停止' : 'ログイン失敗', [], $lock ? ['理由' => 'パスワードを' . LOGIN_MAX_FAILS . '回続けて間違えました'] : []);
+            if ($lock) fail(429, 'パスワードを ' . LOGIN_MAX_FAILS . ' 回続けて間違えたため、' . (int)($lock / 60) . ' 分間ログインを止めます。');
             fail(401, 'パスワードが違います。');
         }
+        login_succeeded($pdo);
         session_regenerate_id(true);
         $_SESSION['eo_user'] = 'staff';
-        json_out(['ok' => true]);
+        $_SESSION['eo_last'] = time();
+        audit_write($pdo, null, 'ログイン', []);
+        json_out(['ok' => true, 'idle_minutes' => (int)(idle_seconds() / 60)]);
     }
 
     case 'logout': {
         require_ajax();
+        if (!empty($_SESSION['eo_user'])) audit_write(db(), null, 'ログアウト', [], ['理由' => (string)(body()['reason'] ?? '')]);
         $_SESSION = [];
         session_destroy();
         json_out(['ok' => true]);
@@ -82,7 +97,7 @@ switch ($action) {
     case 'me': {
         require_login();
         db();
-        json_out(['user' => $_SESSION['eo_user'], 'ai' => trim((string)(config()['anthropic_api_key'] ?? '')) !== '']);
+        json_out(['user' => $_SESSION['eo_user'], 'ai' => trim((string)(config()['anthropic_api_key'] ?? '')) !== '', 'idle_minutes' => (int)(idle_seconds() / 60)]);
     }
 
     case 'list': {
@@ -121,13 +136,18 @@ switch ($action) {
         $ops = body()['ops'] ?? null;
         if (!is_array($ops) || count($ops) > 2000) fail(400, '保存内容が正しくありません。');
         $pdo = db();
+        // 誰の操作か（担当者番号）を確かめる
+        $operator = require_operator($pdo);
         $results = [];
+        $logItems = [];
+        $staffTouched = false;
         $pdo->beginTransaction();
         try {
             foreach ($ops as $op) {
                 $coll = check_coll((string)($op['c'] ?? ''));
                 if (($op['op'] ?? '') === 'delete') {
                     $id = check_id((string)($op['id'] ?? ''));
+                    $logItems[] = ['op' => '削除', 'target' => audit_target($pdo, $coll, $id, null)];
                     $pdo->prepare('DELETE FROM eo_docs WHERE coll = ? AND id = ?')->execute([$coll, $id]);
                     $results[] = ['c' => $coll, 'id' => $id];
                     continue;
@@ -141,13 +161,20 @@ switch ($action) {
                 }
                 $id = check_id($rawId);
                 if (in_array($coll, NUMBERED, true)) $data['id'] = (int)$id;
+                $sel = $pdo->prepare('SELECT data, updated_at FROM eo_docs WHERE coll = ? AND id = ?' . (is_mysql($pdo) ? ' FOR UPDATE' : ''));
+                $sel->execute([$coll, $id]);
+                $row = $sel->fetch();
+                $old = $row ? (json_decode($row['data'], true) ?: []) : null;
+                if ($coll === 'staff') {
+                    // 担当者番号は画面から送られてこなくても消さない（無ければあとで振る）。"new" は作り直し（カードをなくしたとき）
+                    if (($data['code'] ?? '') === 'new') unset($data['code']);
+                    elseif (($data['code'] ?? '') === '' && ($old['code'] ?? '') !== '') $data['code'] = $old['code'];
+                    $staffTouched = true;
+                }
                 // 版（rev）付きの保存: 画面を開いたあとに別の端末で保存されていたら、上書きせずに知らせる
                 $rev = null;
                 if (array_key_exists('rev', $op) && $op['rev'] !== null) {
-                    $sel = $pdo->prepare('SELECT data, updated_at FROM eo_docs WHERE coll = ? AND id = ?' . (is_mysql($pdo) ? ' FOR UPDATE' : ''));
-                    $sel->execute([$coll, $id]);
-                    $row = $sel->fetch();
-                    $current = $row ? (int)((json_decode($row['data'], true) ?: [])['_rev'] ?? 0) : 0;
+                    $current = $row ? (int)($old['_rev'] ?? 0) : 0;
                     if ($current !== (int)$op['rev']) {
                         $pdo->rollBack();
                         json_out(['error' => '別のパソコン・端末で先に保存されています。', 'conflict' => ['c' => $coll, 'id' => $id, 'rev' => $current, 'updated_at' => $row['updated_at'] ?? null]], 409);
@@ -155,15 +182,75 @@ switch ($action) {
                     $rev = $current + 1;
                     $data['_rev'] = $rev;
                 }
+                $changed = audit_changed_keys($old, $data);
                 put_doc($pdo, $coll, $id, $data);
+                if ($old === null || $changed) {
+                    $logItems[] = ['op' => $old === null ? '追加' : '変更', 'target' => audit_target($pdo, $coll, $id, $data), 'fields' => $changed];
+                }
                 $results[] = ['c' => $coll, 'id' => $id] + ($rev !== null ? ['rev' => $rev] : []);
             }
+            if ($staffTouched) assign_staff_codes($pdo);
+            if ($logItems) audit_write($pdo, $operator, '保存', array_slice($logItems, 0, 300), count($logItems) > 300 ? ['ほか' => count($logItems) - 300 . '件'] : []);
             $pdo->commit();
         } catch (Throwable $e) {
             if ($pdo->inTransaction()) $pdo->rollBack();
             throw $e;
         }
         json_out(['results' => $results]);
+    }
+
+    case 'operator': {
+        // 担当者番号（担当者カードのバーコード）を確かめる
+        if ($method !== 'POST') fail(405, 'POST で送信してください。');
+        require_login();
+        require_ajax();
+        $code = trim((string)(body()['code'] ?? ''));
+        $staff = staff_by_code(db());
+        if ($code === '' || !isset($staff[$code])) {
+            usleep(300000);
+            fail(404, '担当者番号が見つかりません。カードを読み取り直すか、番号を確かめてください。');
+        }
+        json_out(['id' => (int)$staff[$code]['id'], 'name' => (string)$staff[$code]['name']]);
+    }
+
+    case 'ensure_codes': {
+        // 担当者番号がまだ無いスタッフに番号を振る（担当者カードの印刷・スタッフ一覧で使う）
+        if ($method !== 'POST') fail(405, 'POST で送信してください。');
+        require_login();
+        require_ajax();
+        $pdo = db();
+        $pdo->beginTransaction();
+        $n = assign_staff_codes($pdo);
+        if ($n) audit_write($pdo, ['id' => null, 'name' => '自動処理'], '担当者番号を発行', [], ['人数' => $n]);
+        $pdo->commit();
+        json_out(['assigned' => $n]);
+    }
+
+    case 'audit': {
+        // 画面での操作（書き出し・印刷など）を履歴に残す
+        if ($method !== 'POST') fail(405, 'POST で送信してください。');
+        require_login();
+        require_ajax();
+        $pdo = db();
+        $operator = require_operator($pdo);
+        $action = mb_substr(trim((string)(body()['action'] ?? '')), 0, 40);
+        $target = mb_substr(trim((string)(body()['target'] ?? '')), 0, 200);
+        if ($action === '') fail(400, '操作の内容がありません。');
+        audit_write($pdo, $operator, $action, [['op' => $action, 'target' => $target]]);
+        json_out(['ok' => true]);
+    }
+
+    case 'audit_list': {
+        // 操作履歴（新しい順）
+        require_login();
+        $jst = new DateTimeZone('Asia/Tokyo');
+        $from = preg_replace('/\D/', '', (string)($_GET['from'] ?? '')) ?: (new DateTimeImmutable('-7 days', $jst))->format('Ymd');
+        $to = preg_replace('/\D/', '', (string)($_GET['to'] ?? '')) ?: (new DateTimeImmutable('now', $jst))->format('Ymd');
+        $stmt = db()->prepare("SELECT id, data FROM eo_docs WHERE coll = 'audit' AND id >= ? AND id < ? ORDER BY id DESC LIMIT 2000");
+        $stmt->execute([substr($from, 0, 8), substr($to, 0, 8) . '99']);
+        $out = [];
+        foreach ($stmt as $row) $out[] = ['id' => $row['id']] + (json_decode($row['data'], true) ?: []);
+        json_out(['entries' => $out]);
     }
 
     case 'generate': {

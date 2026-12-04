@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useRef, useState, useTransition } from "react";
 import { isTimeRange, REQUEST_CODES, SHIFT_CODES, shiftLabel, shiftWeight, shiftWorks, WEEKDAYS } from "@/lib/constants";
 import { autoShift, checkShift, SOFT_REQUEST, type ShiftRules } from "@/lib/shift-auto";
+import { api } from "@/lib/api";
 import { cellMapOf, getShiftMonth, getShiftRev, saveShiftMonth, type Cell } from "@/lib/data";
 import type { CellConflict } from "@/lib/merge";
 import { btnGreen, btnPrimary, btnSecondary } from "./ui";
@@ -229,7 +230,18 @@ export default function ShiftEditor({ storeId, ym, dates, staff, rules, initialC
         <button onClick={() => save()} disabled={pending || !dirty || !!conflicts} className={btnGreen}>
           💾 保存
         </button>
-        <button onClick={() => window.print()} className={btnSecondary}>
+        <button
+          onClick={async () => {
+            try {
+              await api.audit("印刷・PDF", `シフト表 ${ym}`);
+            } catch (e) {
+              setMsg((e as Error).message);
+              return;
+            }
+            window.print();
+          }}
+          className={btnSecondary}
+        >
           🖨 印刷
         </button>
         <span className="text-sm text-slate-600">

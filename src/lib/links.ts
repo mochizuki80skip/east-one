@@ -12,6 +12,8 @@ export const links = {
   staffEdit: (id?: number) => q("/staff/edit/", { id }),
   /** できることの一括登録（id はいま登録した人。行を目立たせる） */
   staffSkills: (store?: number, id?: number) => q("/staff/skills/", { store, id }),
+  /** 担当者カードの印刷（id を付けるとその人だけ） */
+  staffCards: (store?: number, id?: number) => q("/staff/cards/", { store, id }),
   careManagers: () => "/caremanagers/",
   daily: (store: number, date: string) => q("/store/daily/", { store, date }),
   dailyPrint: (store: number, date: string) => q("/store/daily/print/", { store, date }),

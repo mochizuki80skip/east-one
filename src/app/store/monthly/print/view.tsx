@@ -166,7 +166,7 @@ export default function MonthlyPrintView() {
         <Link href={links.monthly(store.id, ym)} className="text-sm text-brand-700 underline">
           ← 月次報告に戻る
         </Link>
-        <PrintButton label="📄 PDFで保存 / 印刷" />
+        <PrintButton label="📄 PDFで保存 / 印刷" what={`月次報告 ${store.name} ${ym}${cmParam && cms[0] ? ` ${cms[0].office} ${cms[0].name}` : "（全ケアマネ）"}`} />
         <span className="text-xs text-slate-500">
           印刷画面で「送信先: PDFに保存」、用紙「A4 横」、余白「なし」を選んでください。ケアマネごとに改ページされます。
         </span>

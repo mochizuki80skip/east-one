@@ -1,6 +1,6 @@
 # 設定・データ・ライブラリはブラウザから直接読めないようにする
 Options -Indexes
-<FilesMatch "^(config\.php|config\.sample\.php|composer\.(json|lock)|lib\.php|report\.php)$">
+<FilesMatch "^(config\.php|config\.sample\.php|composer\.(json|lock)|lib\.php|report\.php|geocode\.php)$">
   <IfModule mod_authz_core.c>
     Require all denied
   </IfModule>

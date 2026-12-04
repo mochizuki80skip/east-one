@@ -169,7 +169,7 @@ export default function DailyPrintView() {
         <Link href={links.daily(store.id, date)} className="text-sm text-brand-700 underline">
           ← 編集に戻る
         </Link>
-        <PrintButton />
+        <PrintButton what={`日々のスケジュール ${store.name} ${date}`} />
         <span className="text-xs text-slate-500">印刷画面で用紙「A4 横」、余白「なし」を選んでください。「PDFに保存」でPDFになります。</span>
         {!d.saved && <span className="text-xs text-amber-700">この日はまだ保存されていません。</span>}
       </div>

@@ -54,6 +54,7 @@ export async function seedSample(): Promise<number | null> {
         store_ids: String(storeId),
       },
     })),
+    { system: true },
   );
   const staffIds = staffRes.map((r) => Number(r.id));
 
@@ -71,6 +72,7 @@ export async function seedSample(): Promise<number | null> {
       id: null,
       data: { store_id: storeId, name, capacity, sort_order: i + 1, active: 1, driver_ids: name === "セレナ" ? [staffIds[7], staffIds[1], staffIds[2]].join(",") : "" },
     })),
+    { system: true },
   );
   const vs = await listVehicles(storeId);
   const routes: [string, string, string, string, string][] = [
@@ -86,6 +88,7 @@ export async function seedSample(): Promise<number | null> {
       id: null,
       data: { store_id: storeId, name, vehicle_id: vs[i].id, morning_time: m, noon_time: n, noon_pick_time: np, evening_time: e, sort_order: i + 1 },
     })),
+    { system: true },
   );
   const rs = await listRoutes(storeId);
   const cmRes = await api.batch(
@@ -93,6 +96,7 @@ export async function seedSample(): Promise<number | null> {
       const [office, name] = c.split(" ");
       return { op: "put", c: "care_managers", id: null, data: { name, office, phone: "", fax: "", note: "" } };
     }),
+    { system: true },
   );
   const cmIds = cmRes.map((r) => Number(r.id));
   await migrateCareManagers();
@@ -129,6 +133,6 @@ export async function seedSample(): Promise<number | null> {
       },
     };
   });
-  await api.batch(ops);
+  await api.batch(ops, { system: true });
   return storeId;
 }

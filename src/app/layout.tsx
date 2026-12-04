@@ -3,6 +3,8 @@ import Image from "next/image";
 import Link from "next/link";
 import AuthGate from "@/components/AuthGate";
 import HeaderMenu from "@/components/HeaderMenu";
+import OperatorPrompt from "@/components/OperatorPrompt";
+import IdleWatcher from "@/components/IdleWatcher";
 import "./globals.css";
 
 export const metadata: Metadata = {
@@ -30,7 +32,12 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
           </div>
         </header>
         <main className="mx-auto w-full max-w-7xl px-4 py-5 flex-1 print:max-w-none print:p-0">
-          <AuthGate>{children}</AuthGate>
+          <AuthGate>
+            {/* 保存・書き出しのときの担当者の読み取りと、一定時間操作が無いときの自動ログアウト */}
+            <OperatorPrompt />
+            <IdleWatcher />
+            {children}
+          </AuthGate>
         </main>
       </body>
     </html>

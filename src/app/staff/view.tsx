@@ -29,6 +29,9 @@ export default function StaffView() {
             <Link href={links.staffSkills(storeId || undefined)} className={btnSecondary}>
               ✅ できることを一括登録
             </Link>
+            <Link href={links.staffCards(storeId || undefined)} className={btnSecondary}>
+              🪪 担当者カードを印刷
+            </Link>
             <Link href={links.staffEdit()} className={btnPrimary}>
               ＋ スタッフを追加
             </Link>

@@ -40,10 +40,12 @@ function fail(int $status, string $message): never
 
 function body(): array
 {
+    static $data = null;
+    if ($data !== null) return $data;
     $raw = file_get_contents('php://input') ?: '';
-    $data = json_decode($raw, true);
-    if (!is_array($data)) fail(400, 'リクエストの形式が正しくありません。');
-    return $data;
+    $parsed = json_decode($raw, true);
+    if (!is_array($parsed)) fail(400, 'リクエストの形式が正しくありません。');
+    return $data = $parsed;
 }
 
 function now(): string
@@ -207,13 +209,180 @@ function start_session(): void
     session_start();
 }
 
+/** 何も操作しないまま、この時間がたったら自動でログアウトする（config.php の idle_hours。初期値 4 時間） */
+function idle_seconds(): int
+{
+    return (int)round((float)(config()['idle_hours'] ?? 4) * 3600);
+}
+
 function require_login(): void
 {
     if (empty($_SESSION['eo_user'])) fail(401, 'ログインが必要です。');
+    $last = (int)($_SESSION['eo_last'] ?? 0);
+    if ($last > 0 && time() - $last > idle_seconds()) {
+        $_SESSION = [];
+        session_destroy();
+        audit_write(db(), null, '自動ログアウト', [], ['理由' => '一定時間操作がありませんでした']);
+        fail(401, '一定時間操作が無かったため、自動でログアウトしました。もう一度ログインしてください。');
+    }
+    $_SESSION['eo_last'] = time();
 }
 
 /** 書き込み系のリクエストは JSON と専用ヘッダーを必須にする（他サイトからの送信対策） */
 function require_ajax(): void
 {
     if (($_SERVER['HTTP_X_EAST_ONE'] ?? '') !== '1') fail(403, '不正なリクエストです。');
+}
+
+// ---------------- ログインの試行回数（パスワードの総当たり対策） ----------------
+const LOGIN_MAX_FAILS = 5;
+const LOGIN_LOCK_SECONDS = 15 * 60;
+
+function client_ip(): string
+{
+    return (string)($_SERVER['REMOTE_ADDR'] ?? '');
+}
+function login_state(PDO $pdo): array
+{
+    $stmt = $pdo->prepare('SELECT data FROM eo_docs WHERE coll = ? AND id = ?');
+    $stmt->execute(['auth', sha1(client_ip())]);
+    $row = $stmt->fetch();
+    return $row ? (json_decode($row['data'], true) ?: []) : [];
+}
+/** ロック中なら残りの秒数（ロックしていなければ 0） */
+function login_locked_for(PDO $pdo): int
+{
+    $s = login_state($pdo);
+    return max(0, (int)($s['locked_until'] ?? 0) - time());
+}
+/** 失敗を記録し、回数が上限に届いたらロックする。戻り値はロックした秒数（まだなら 0） */
+function login_failed(PDO $pdo): int
+{
+    $s = login_state($pdo);
+    $fails = (time() - (int)($s['first'] ?? 0) > LOGIN_LOCK_SECONDS) ? 0 : (int)($s['fails'] ?? 0);
+    $first = $fails === 0 ? time() : (int)$s['first'];
+    $fails++;
+    $locked = $fails >= LOGIN_MAX_FAILS ? time() + LOGIN_LOCK_SECONDS : 0;
+    put_doc($pdo, 'auth', sha1(client_ip()), ['fails' => $locked ? 0 : $fails, 'first' => $first, 'locked_until' => $locked]);
+    return $locked ? LOGIN_LOCK_SECONDS : 0;
+}
+function login_succeeded(PDO $pdo): void
+{
+    $pdo->prepare('DELETE FROM eo_docs WHERE coll = ? AND id = ?')->execute(['auth', sha1(client_ip())]);
+}
+
+// ---------------- 担当者（誰が操作したか） ----------------
+/** 在籍中で担当者番号のあるスタッフ（番号 → スタッフ） */
+function staff_by_code(PDO $pdo): array
+{
+    $out = [];
+    foreach ($pdo->query("SELECT data FROM eo_docs WHERE coll = 'staff'") as $row) {
+        $s = json_decode($row['data'], true) ?: [];
+        if (($s['code'] ?? '') !== '' && ($s['status'] ?? '在籍') === '在籍') $out[(string)$s['code']] = $s;
+    }
+    return $out;
+}
+
+/** 担当者番号がまだ無い（または重なっている）スタッフに、4 桁の番号を振る。振った人数を返す */
+function assign_staff_codes(PDO $pdo): int
+{
+    $rows = [];
+    foreach ($pdo->query("SELECT id, data FROM eo_docs WHERE coll = 'staff' ORDER BY id") as $row) $rows[] = [$row['id'], json_decode($row['data'], true) ?: []];
+    $used = [];
+    $changed = 0;
+    foreach ($rows as [$id, $s]) {
+        $code = (string)($s['code'] ?? '');
+        if (preg_match('/^\d{4,8}$/', $code) && !isset($used[$code])) {
+            $used[$code] = true;
+            continue;
+        }
+        do {
+            $code = (string)random_int(1000, 9999);
+        } while (isset($used[$code]));
+        $used[$code] = true;
+        $s['code'] = $code;
+        put_doc($pdo, 'staff', (string)$id, $s);
+        $changed++;
+    }
+    return $changed;
+}
+
+/**
+ * 書き込みの担当者を確かめる。
+ *  - 担当者番号のあるスタッフがまだ 1 人もいない（使い始め）ときは、担当者なしで通す
+ *  - "system" は画面が自動で行う処理（データの形の移し替えなど）
+ *  - それ以外は、在籍中のスタッフの担当者番号でなければ 428 を返す（画面が担当者の読み取りを求める）
+ * @return array{id: int|null, name: string}
+ */
+function require_operator(PDO $pdo): array
+{
+    $code = trim((string)(body()['operator'] ?? ''));
+    if ($code === 'system') return ['id' => null, 'name' => '自動処理'];
+    $staff = staff_by_code($pdo);
+    if (!$staff) return ['id' => null, 'name' => '担当者未登録（使い始め）'];
+    if ($code !== '' && isset($staff[$code])) return ['id' => (int)$staff[$code]['id'], 'name' => (string)$staff[$code]['name']];
+    json_out(['error' => $code === '' ? '担当者の確認が必要です。' : '担当者番号が見つかりません。', 'need_operator' => true], 428);
+}
+
+// ---------------- 操作履歴 ----------------
+const AUDIT_LABELS = [
+    'stores' => '店舗', 'staff' => 'スタッフ', 'offices' => '居宅', 'care_managers' => 'ケアマネ', 'vehicles' => '車両',
+    'routes' => '送迎ルート', 'clients' => '利用者', 'shifts' => 'シフト表', 'shift_requests' => '希望休',
+    'daily' => '日々のスケジュール', 'monthly' => '月次報告',
+];
+
+/** @param array{id: int|null, name: string}|null $operator */
+function audit_write(PDO $pdo, ?array $operator, string $action, array $items, array $extra = []): void
+{
+    $id = (new DateTimeImmutable('now', new DateTimeZone('Asia/Tokyo')))->format('YmdHis') . '-' . bin2hex(random_bytes(4));
+    put_doc($pdo, 'audit', $id, [
+        'at' => now(),
+        'staff_id' => $operator['id'] ?? null,
+        'staff_name' => $operator['name'] ?? '',
+        'action' => $action,
+        'items' => $items,
+        'extra' => $extra,
+        'ip' => client_ip(),
+    ]);
+}
+
+/** 履歴に載せる「何を」（データの種類と名前） */
+function audit_target(PDO $pdo, string $coll, string $id, ?array $data): string
+{
+    static $names = [];
+    $nameOf = function (string $c, string $i) use ($pdo, &$names): string {
+        $k = "$c:$i";
+        if (!isset($names[$k])) {
+            $stmt = $pdo->prepare('SELECT data FROM eo_docs WHERE coll = ? AND id = ?');
+            $stmt->execute([$c, $i]);
+            $row = $stmt->fetch();
+            $names[$k] = $row ? (string)((json_decode($row['data'], true) ?: [])['name'] ?? '') : '';
+        }
+        return $names[$k];
+    };
+    $label = AUDIT_LABELS[$coll] ?? $coll;
+    if (in_array($coll, ['daily', 'shifts'], true) && str_contains($id, ':')) {
+        [$store, $when] = explode(':', $id, 2);
+        return trim("$label {$nameOf('stores', $store)} $when");
+    }
+    if ($coll === 'monthly' && str_contains($id, ':')) {
+        [$client, $ym] = explode(':', $id, 2);
+        return trim("$label {$nameOf('clients', $client)} 様 $ym");
+    }
+    if ($coll === 'shift_requests') return "$label $id";
+    $name = (string)($data['name'] ?? '') ?: $nameOf($coll, $id);
+    return trim("$label $name");
+}
+
+/** 変わった項目（いちばん上の階層の名前だけ。中身は残さない） */
+function audit_changed_keys(?array $old, ?array $new): array
+{
+    $skip = ['_rev', 'updated_at', 'id'];
+    $keys = array_unique(array_merge(array_keys($old ?? []), array_keys($new ?? [])));
+    $out = [];
+    foreach ($keys as $k) {
+        if (in_array($k, $skip, true)) continue;
+        if (json_encode($old[$k] ?? null) !== json_encode($new[$k] ?? null)) $out[] = (string)$k;
+    }
+    return $out;
 }

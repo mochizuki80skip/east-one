@@ -18,7 +18,8 @@ import {
   WEEKDAYS,
   type Contract,
 } from "@/lib/constants";
-import { deleteStaff } from "@/lib/data";
+import { deleteStaff, reissueStaffCode } from "@/lib/data";
+import Link from "next/link";
 import { submitStaff } from "@/lib/forms";
 import { links } from "@/lib/links";
 import { Card, btnDanger, btnPrimary, btnSecondary, input, label } from "./ui";
@@ -220,6 +221,27 @@ export default function StaffForm({ staff, stores, defaultStoreId }: { staff?: S
           <button className={btnPrimary}>保存</button>
         </div>
       </form>
+      {staff && (
+        <div className="mt-4 flex flex-wrap items-center gap-3 border-t pt-3 text-sm">
+          <span>
+            🪪 担当者番号: <b className="font-mono tracking-widest">{staff.code ?? "（まだありません）"}</b>
+          </span>
+          <Link href={links.staffCards(undefined, staff.id)} className={btnSecondary}>
+            この人の担当者カードを印刷
+          </Link>
+          <button
+            className={btnSecondary}
+            onClick={async () => {
+              if (!window.confirm(`${staff.name} さんの担当者番号を作り直します。今のカードは使えなくなります（新しいカードを印刷して渡してください）。よろしいですか？`)) return;
+              await reissueStaffCode(staff.id);
+              router.refresh();
+              window.location.reload();
+            }}
+          >
+            番号を作り直す（カードをなくしたとき）
+          </button>
+        </div>
+      )}
       {staff && (
         <div className="mt-4 border-t pt-3">
           <button

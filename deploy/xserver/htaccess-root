@@ -20,4 +20,6 @@ RewriteRule ^(.*)$ https://%{HTTP_HOST}/$1 [R=301,L]
   Header always set X-Frame-Options "SAMEORIGIN"
   Header always set Referrer-Policy "same-origin"
   Header always set X-Robots-Tag "noindex, nofollow"
+  # 一度 https で開いたブラウザには、次から必ず https で開かせる（1 年）
+  Header always set Strict-Transport-Security "max-age=31536000" env=HTTPS
 </IfModule>
