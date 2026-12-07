@@ -10,8 +10,17 @@ import { Card, PageTitle, btnDanger, btnPrimary, btnSecondary, input, label, td,
 import { Loading } from "@/components/Loading";
 import { useLoad } from "@/components/useLoad";
 
-type Draft = { id: number | null; login_id: string; name: string; role: AccountRole; store_ids: number[]; active: boolean; password: string };
-const emptyDraft = (): Draft => ({ id: null, login_id: "", name: "", role: "store", store_ids: [], active: true, password: "" });
+type Draft = {
+  id: number | null;
+  login_id: string;
+  name: string;
+  role: AccountRole;
+  store_ids: number[];
+  active: boolean;
+  single_user: boolean;
+  password: string;
+};
+const emptyDraft = (): Draft => ({ id: null, login_id: "", name: "", role: "store", store_ids: [], active: true, single_user: false, password: "" });
 
 /** 覚えやすさより安全さ優先の、英字と数字のパスワード（紛らわしい文字は使わない） */
 function makePassword(): string {
@@ -177,13 +186,16 @@ function AccountAdmin({ me }: { me: Account }) {
                   <td className={`${td} font-mono`}>{a.login_id}</td>
                   <td className={td}>{a.role_label}</td>
                   <td className={`${td} text-xs`}>{a.role === "hq" ? "全店舗" : a.store_ids.map(storeName).join("・")}</td>
-                  <td className={td}>{a.active ? "使用中" : "停止中"}</td>
+                  <td className={td}>
+                    {a.active ? "使用中" : "停止中"}
+                    {a.single_user && <div className="text-[10px] text-slate-500">1人用（担当者の選択なし）</div>}
+                  </td>
                   <td className={`${td} text-xs`}>{a.last_login ? a.last_login.slice(0, 16) : "—"}</td>
                   <td className={td}>
                     <button
                       className={`${btnSecondary} text-xs`}
                       onClick={() => {
-                        setDraft({ id: a.id, login_id: a.login_id, name: a.name, role: a.role, store_ids: a.store_ids, active: a.active, password: "" });
+                        setDraft({ id: a.id, login_id: a.login_id, name: a.name, role: a.role, store_ids: a.store_ids, active: a.active, single_user: !!a.single_user, password: "" });
                         setMsg(null);
                       }}
                     >
@@ -206,7 +218,7 @@ function AccountAdmin({ me }: { me: Account }) {
           <button
             className={btnPrimary}
             onClick={() => {
-              setDraft({ ...emptyDraft(), role: hasHq ? "store" : "hq", password: makePassword() });
+              setDraft({ ...emptyDraft(), role: hasHq ? "store" : "hq", single_user: !hasHq, password: makePassword() });
               setMsg(null);
               setShownPassword(null);
             }}
@@ -283,7 +295,7 @@ function AccountForm(props: {
         <div className="flex gap-4">
           {(Object.keys(ROLE_LABELS) as AccountRole[]).map((r) => (
             <label key={r} className="inline-flex items-center gap-1">
-              <input type="radio" name="role" checked={d.role === r} disabled={isSelf} onChange={() => set({ role: r, store_ids: r === "store" ? d.store_ids.slice(0, 1) : d.store_ids })} />
+              <input type="radio" name="role" checked={d.role === r} disabled={isSelf} onChange={() => set({ role: r, store_ids: r === "store" ? d.store_ids.slice(0, 1) : d.store_ids, ...(d.id == null ? { single_user: r !== "store" } : {}) })} />
               {ROLE_LABELS[r]}
             </label>
           ))}
@@ -331,6 +343,13 @@ function AccountForm(props: {
       )}
       <label className="inline-flex items-center gap-2">
         <input type="checkbox" checked={d.active} disabled={isSelf} onChange={(e) => set({ active: e.target.checked })} /> 使用中（外すとログインできなくなります）
+      </label>
+      <label className="inline-flex items-start gap-2">
+        <input type="checkbox" className="mt-1" checked={d.single_user} onChange={(e) => set({ single_user: e.target.checked })} />
+        <span>
+          1 人で使う（担当者の選択を省き、アカウントの名前を担当者として記録します）
+          <span className="block text-xs text-slate-500">本部・管轄など 1 人で使うときにチェックします。名前は「本部 山田」のように人の名前を入れておくと、履歴で分かりやすくなります。</span>
+        </span>
       </label>
       <div className="flex flex-wrap items-center gap-2 md:col-span-2">
         <button className={btnPrimary} disabled={pending}>

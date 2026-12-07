@@ -1,10 +1,12 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { useAccount } from "@/lib/account";
 import { askOperator, clearOperator, getOperator, onOperatorChange, type Operator } from "@/lib/operator";
 
 /** ヘッダーの「担当: 〇〇さん」。交代・終了ができる */
 export default function OperatorChip() {
+  const account = useAccount();
   const [op, setOp] = useState<Operator | null>(null);
   /** 残りの分（30 秒ごとに数え直す） */
   const [left, setLeft] = useState(0);
@@ -24,6 +26,13 @@ export default function OperatorChip() {
       window.clearTimeout(first);
     };
   }, []);
+  if (account?.single_user) {
+    return (
+      <span className="rounded bg-white/15 px-2 py-0.5 text-xs" title="1 人で使うアカウントのため、担当者の選択は省いています">
+        🪪 担当: <b>{account.name}</b>
+      </span>
+    );
+  }
   return (
     <div className="flex items-center gap-1 text-xs">
       {op ? (

@@ -16,6 +16,8 @@ export type Account = {
   last_login: string;
   /** config.php のパスワードでログインした（本部・初期設定） */
   master: boolean;
+  /** 1 人で使うアカウント（担当者の選択を省き、アカウントの名前で記録する） */
+  single_user?: boolean;
 };
 
 export const ROLE_LABELS: Record<AccountRole, string> = { hq: "本部", area: "管轄", store: "店舗" };
@@ -39,3 +41,5 @@ export function useAccount(): Account | null {
   return useSyncExternalStore(subscribe, getAccount, () => null);
 }
 export const isHq = (a: Account | null) => a?.role === "hq";
+/** 担当者（名前）を選ぶ必要があるか。1 人で使うアカウントは選ばない */
+export const needsOperator = (a: Account | null) => !a?.single_user;

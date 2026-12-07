@@ -4,7 +4,7 @@ import { useEffect, useMemo, useRef, useState, useTransition } from "react";
 import { isTimeRange, REQUEST_CODES, SHIFT_CODES, shiftLabel, shiftWeight, shiftWorks, WEEKDAYS } from "@/lib/constants";
 import { autoShift, checkShift, SOFT_REQUEST, type ShiftRules } from "@/lib/shift-auto";
 import { api } from "@/lib/api";
-import { getOperator } from "@/lib/operator";
+import { operatorName } from "@/lib/operator";
 import { cellMapOf, getShiftMonth, getShiftRev, saveShiftMonth, type Cell } from "@/lib/data";
 import type { CellConflict } from "@/lib/merge";
 import { btnGreen, btnPrimary, btnSecondary } from "./ui";
@@ -160,7 +160,7 @@ export default function ShiftEditor({ storeId, ym, dates, staff, rules, initialC
           return;
         }
         applySaved(r.cells, r.requests, r.rev);
-        setLastSaved({ at: new Date().toLocaleString("ja-JP", { month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit" }), by: getOperator()?.name ?? "" });
+        setLastSaved({ at: new Date().toLocaleString("ja-JP", { month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit" }), by: operatorName() });
         setMsg(
           `保存しました（${new Date().toLocaleTimeString("ja-JP")}）` +
             (r.fromOthers ? `。別のパソコン・端末で直された ${r.fromOthers} マスも合わせて表示しています` : ""),

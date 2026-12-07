@@ -5,6 +5,8 @@
  *  - 画面の操作（クリック・キー入力）が OPERATOR_MINUTES 分無いと、担当者は外れる
  * 担当者はタブごと（sessionStorage）に覚える。保存できない環境では、画面を開いている間だけ。
  */
+import { getAccount } from "./account";
+
 export type Operator = { code: string; id: number; name: string; until: number };
 
 export const OPERATOR_MINUTES = 30;
@@ -55,6 +57,12 @@ export function clearOperator() {
   current = null;
   store(null);
   emit();
+}
+/** 記録に使う担当者の名前（1 人で使うアカウントは、アカウントの名前） */
+export function operatorName(): string {
+  const a = getAccount();
+  if (a?.single_user) return a.name;
+  return getOperator()?.name ?? "";
 }
 export function onOperatorChange(fn: (op: Operator | null) => void): () => void {
   listeners.add(fn);

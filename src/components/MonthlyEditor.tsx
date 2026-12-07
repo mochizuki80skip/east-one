@@ -1,6 +1,6 @@
 "use client";
 
-import { getOperator } from "@/lib/operator";
+import { operatorName } from "@/lib/operator";
 import { useEffect, useRef, useState, useTransition } from "react";
 import type { DailyNote } from "@/lib/data";
 import { getMonthlyReport, saveMonthlyReport } from "@/lib/data";
@@ -107,7 +107,7 @@ export default function MonthlyEditor({ clientId, clientName, careLevel, ym, not
         const next = await saveMonthlyReport(clientId, ym, keywords, body, baseRev);
         setRev(next);
         setSavedAt(new Date().toLocaleString("sv-SE").slice(0, 19));
-        setSavedBy(getOperator()?.name ?? "");
+        setSavedBy(operatorName());
         setDirty(false);
         setConflict(null);
         setNewer(null);

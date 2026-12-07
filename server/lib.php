@@ -361,6 +361,9 @@ function require_operator(PDO $pdo): array
 {
     $code = trim((string)(body()['operator'] ?? ''));
     if ($code === 'system') return ['id' => null, 'name' => '自動処理'];
+    // 1 人で使うアカウント（本部・管轄など）は、アカウントの名前を担当者として記録する
+    $account = $GLOBALS['eo_account'] ?? null;
+    if (is_array($account) && account_single_user($account)) return ['id' => null, 'name' => (string)($account['name'] ?? ''), 'how' => 'アカウント（1人用）'];
     if (!active_staff($pdo)) return ['id' => null, 'name' => '担当者未登録（使い始め）'];
     $found = find_operator($pdo, $code);
     if ($found) return $found;
@@ -610,7 +613,19 @@ function account_public(array $a): array
         'active' => !empty($a['active']),
         'last_login' => (string)($a['last_login'] ?? ''),
         'master' => !empty($a['master']),
+        'single_user' => account_single_user($a),
     ];
+}
+
+/**
+ * 1 人で使うアカウントか（担当者の選択を省き、アカウントの名前で記録する）。
+ * 設定が無いときは、本部・管轄は 1 人用、店舗は複数人で使う。初期設定（config.php のパスワード）は選択あり。
+ */
+function account_single_user(array $a): bool
+{
+    if (!empty($a['master'])) return false;
+    if (array_key_exists('single_user', $a)) return (bool)$a['single_user'];
+    return in_array($a['role'] ?? '', ['hq', 'area'], true);
 }
 
 /** config.php のパスワードでログインしたとき（本部・初期設定） */

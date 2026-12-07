@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { api } from "@/lib/api";
 import { listStaff } from "@/lib/data";
+import { getAccount, needsOperator } from "@/lib/account";
 import { answerOperator, clearOperator, getOperator, normalizeCode, onOperatorChange, OPERATOR_MINUTES, setOperator, touchOperator } from "@/lib/operator";
 import type { Staff } from "@/lib/types";
 import { btnPrimary, btnSecondary, input } from "./ui";
@@ -51,7 +52,7 @@ export default function OperatorPrompt() {
     // 担当者が決まっていなければ、作業の前に選んでもらう
     let checking = false;
     const ensure = async () => {
-      if (checking || openRef.current || getOperator() || /\/print\/?$|\/print\//.test(window.location.pathname)) return;
+      if (checking || openRef.current || getOperator() || !needsOperator(getAccount()) || /\/print\/?$|\/print\//.test(window.location.pathname)) return;
       checking = true;
       try {
         const list = await listStaff({ activeOnly: true });

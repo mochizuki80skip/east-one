@@ -374,6 +374,8 @@ switch ($action) {
         $role = (string)($b['role'] ?? '');
         $stores = int_list($b['store_ids'] ?? []);
         $active = !empty($b['active']);
+        // 1 人で使うか（指定が無ければ、本部・管轄は 1 人用、店舗は複数人）
+        $singleUser = array_key_exists('single_user', $b) ? !empty($b['single_user']) : in_array($role, ['hq', 'area'], true);
         $password = (string)($b['password'] ?? '');
         if (!preg_match('/^[A-Za-z0-9_.\-]{3,32}$/', $loginId)) fail(400, 'ログイン ID は半角の英数字（3〜32 文字。- _ . も使えます）にしてください。');
         foreach ($rows as $r) {
@@ -397,6 +399,7 @@ switch ($action) {
             'role' => $role,
             'store_ids' => $stores,
             'active' => $active,
+            'single_user' => $singleUser,
             'password_hash' => $password !== '' ? password_hash($password, PASSWORD_DEFAULT) : (string)($old['password_hash'] ?? ''),
             // パスワードを変えた・止めたときは、そのアカウントでログイン中の端末をログアウトさせる
             'ver' => (int)($old['ver'] ?? 0) + ($password !== '' || ($old && !$active) ? 1 : 0),
@@ -407,7 +410,7 @@ switch ($action) {
         $newId = $id ?: next_id($pdo, 'accounts');
         put_doc($pdo, 'accounts', (string)$newId, $data);
         $changed = [];
-        foreach (['login_id' => 'ログイン ID', 'name' => '名前', 'role' => '種別', 'store_ids' => '店舗', 'active' => '使用中'] as $k => $label) {
+        foreach (['login_id' => 'ログイン ID', 'name' => '名前', 'role' => '種別', 'store_ids' => '店舗', 'active' => '使用中', 'single_user' => '1人で使う'] as $k => $label) {
             if (!$old || json_encode($old[$k] ?? null) !== json_encode($data[$k])) $changed[] = $label;
         }
         if ($password !== '') $changed[] = 'パスワード';

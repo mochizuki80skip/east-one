@@ -1,7 +1,7 @@
 "use client";
 
 import { hideName } from "@/lib/privacy";
-import { getOperator } from "@/lib/operator";
+import { operatorName } from "@/lib/operator";
 import Link from "next/link";
 import { useEffect, useMemo, useRef, useState, useTransition } from "react";
 import {
@@ -243,7 +243,7 @@ export default function DailyEditor({ initial, scheduled, planContext, slots, st
           then?.(false);
           return;
         }
-        setD((p) => ({ ...p, saved: true, rev: r.rev, updated_at: new Date().toISOString(), saved_by: getOperator()?.name ?? "" }));
+        setD((p) => ({ ...p, saved: true, rev: r.rev, updated_at: new Date().toISOString(), saved_by: operatorName() }));
         setBaseShifts(d.shifts);
         setDirty(false);
         setConflict(null);
