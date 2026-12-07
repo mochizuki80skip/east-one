@@ -229,6 +229,13 @@ function require_login(): void
         audit_write(db(), null, '自動ログアウト', [], ['理由' => '一定時間操作がありませんでした']);
         fail(401, '一定時間操作が無かったため、自動でログアウトしました。もう一度ログインしてください。');
     }
+    $account = load_session_account(db());
+    if ($account === null) {
+        $_SESSION = [];
+        session_destroy();
+        fail(401, 'アカウントが変更されたため、ログアウトしました。もう一度ログインしてください。');
+    }
+    $GLOBALS['eo_account'] = $account;
     $_SESSION['eo_last'] = time();
 }
 
@@ -368,14 +375,20 @@ const AUDIT_LABELS = [
 ];
 
 /** @param array{id: int|null, name: string}|null $operator */
-function audit_write(PDO $pdo, ?array $operator, string $action, array $items, array $extra = []): void
+function audit_write(PDO $pdo, ?array $operator, string $action, array $items, array $extra = [], ?array $account = null): void
 {
+    // どのアカウントでの操作か（ログイン前の操作は、渡されたアカウント）
+    $account ??= $GLOBALS['eo_account'] ?? null;
     $id = (new DateTimeImmutable('now', new DateTimeZone('Asia/Tokyo')))->format('YmdHis') . '-' . bin2hex(random_bytes(4));
     put_doc($pdo, 'audit', $id, [
         'at' => now(),
         'staff_id' => $operator['id'] ?? null,
         'staff_name' => $operator['name'] ?? '',
         'staff_how' => $operator['how'] ?? '',
+        'account' => $account['name'] ?? '',
+        'account_login' => $account['login_id'] ?? '',
+        'account_role' => ACCOUNT_ROLES[$account['role'] ?? ''] ?? '',
+        'account_stores' => int_list($account['store_ids'] ?? []),
         'action' => $action,
         'items' => $items,
         'extra' => $extra,
@@ -515,4 +528,248 @@ function encrypt_existing(PDO $pdo): void
         if ($pdo->inTransaction()) $pdo->rollBack();
         throw $e;
     }
+}
+
+// ---------------- アカウント（本部・管轄・店舗） ----------------
+/**
+ * ログインのアカウント。種別ごとに見られる店舗が変わる。
+ *  - hq（本部）: 全店舗。アカウントの管理、住所録の一括削除、店舗の追加・削除ができる
+ *  - area（管轄）: 受け持ちの店舗（複数）
+ *  - store（店舗）: その店舗だけ
+ * アカウントは種別 accounts に保存する（一覧・保存の共通の窓口からは読めない。パスワードはハッシュで保存）。
+ * 本部のアカウントが 1 つも無い間は、config.php の password で「本部（初期設定）」としてログインできる。
+ * 本部のアカウントを作ったあとは、config.php に 'master_login' => true を書いたときだけ使える（緊急用）。
+ */
+const ACCOUNT_ROLES = ['hq' => '本部', 'area' => '管轄', 'store' => '店舗'];
+
+/** @return array<int, array> アカウント（id → 内容） */
+function account_rows(PDO $pdo): array
+{
+    $out = [];
+    foreach ($pdo->query("SELECT id, data FROM eo_docs WHERE coll = 'accounts' ORDER BY id") as $row) {
+        $a = decode_data($row['data']) ?: [];
+        $a['id'] = (int)$row['id'];
+        $out[(int)$row['id']] = $a;
+    }
+    return $out;
+}
+
+function find_account_by_login(PDO $pdo, string $loginId): ?array
+{
+    foreach (account_rows($pdo) as $a) {
+        if (strcasecmp((string)($a['login_id'] ?? ''), $loginId) === 0) return $a;
+    }
+    return null;
+}
+
+function active_hq_count(PDO $pdo, ?int $exceptId = null): int
+{
+    $n = 0;
+    foreach (account_rows($pdo) as $a) {
+        if ($a['id'] !== $exceptId && ($a['role'] ?? '') === 'hq' && !empty($a['active'])) $n++;
+    }
+    return $n;
+}
+
+/** config.php のパスワードで（本部として）ログインできるか */
+function master_login_allowed(PDO $pdo): bool
+{
+    return !empty(config()['master_login']) || active_hq_count($pdo) === 0;
+}
+
+/** アカウントのパスワードの決まり（10 文字以上、英字と数字をまぜる） */
+function account_password_problem(string $pw): ?string
+{
+    if (mb_strlen($pw) < 10) return 'パスワードは 10 文字以上にしてください。';
+    if (!preg_match('/[A-Za-z]/', $pw) || !preg_match('/\d/', $pw)) return 'パスワードは英字と数字をまぜてください。';
+    return null;
+}
+
+/** 店舗 ID の一覧をそろえる */
+function int_list(mixed $v): array
+{
+    $list = is_array($v) ? $v : explode(',', (string)$v);
+    $out = [];
+    foreach ($list as $x) {
+        $x = (int)trim((string)$x);
+        if ($x > 0) $out[$x] = $x;
+    }
+    return array_values($out);
+}
+
+/** 画面に返すアカウントの内容（パスワードは返さない） */
+function account_public(array $a): array
+{
+    return [
+        'id' => $a['id'] ?? null,
+        'login_id' => (string)($a['login_id'] ?? ''),
+        'name' => (string)($a['name'] ?? ''),
+        'role' => (string)($a['role'] ?? ''),
+        'role_label' => ACCOUNT_ROLES[$a['role'] ?? ''] ?? '',
+        'store_ids' => int_list($a['store_ids'] ?? []),
+        'active' => !empty($a['active']),
+        'last_login' => (string)($a['last_login'] ?? ''),
+        'master' => !empty($a['master']),
+    ];
+}
+
+/** config.php のパスワードでログインしたとき（本部・初期設定） */
+function master_account(): array
+{
+    return ['id' => null, 'login_id' => '', 'name' => '本部（初期設定）', 'role' => 'hq', 'store_ids' => [], 'active' => true, 'master' => true];
+}
+
+/** ログイン中のアカウントをセッションに入れる */
+function sign_in(array $account): void
+{
+    session_regenerate_id(true);
+    $_SESSION['eo_user'] = !empty($account['master']) ? 'master' : (string)$account['login_id'];
+    $_SESSION['eo_account'] = ['id' => $account['id'], 'ver' => (int)($account['ver'] ?? 0)];
+    $_SESSION['eo_last'] = time();
+}
+
+/**
+ * セッションのアカウントを読み直す（止めた・パスワードを変えたアカウントは、その時点でログアウトさせる）。
+ * 読めなければ null。
+ */
+function load_session_account(PDO $pdo): ?array
+{
+    $s = $_SESSION['eo_account'] ?? null;
+    if (!is_array($s) || ($s['id'] ?? null) === null) {
+        // config.php のパスワードでのログイン（本部のアカウントができたら使えなくなる）
+        return master_login_allowed($pdo) ? master_account() : null;
+    }
+    $a = account_rows($pdo)[(int)$s['id']] ?? null;
+    if (!$a || empty($a['active']) || (int)($a['ver'] ?? 0) !== (int)($s['ver'] ?? -1)) return null;
+    return $a;
+}
+
+/** いまのアカウント（require_login のあとで使う） */
+function acct(): array
+{
+    $a = $GLOBALS['eo_account'] ?? null;
+    if (!is_array($a)) fail(401, 'ログインが必要です。');
+    return $a;
+}
+function is_hq(): bool
+{
+    return (acct()['role'] ?? '') === 'hq';
+}
+function require_hq(): void
+{
+    if (!is_hq()) fail(403, 'この操作は本部のアカウントだけができます。');
+}
+function acct_store_ids(): array
+{
+    return int_list(acct()['store_ids'] ?? []);
+}
+
+/**
+ * そのデータがどの店舗のものか。店舗に関係なく共通のデータ（居宅・ケアマネ・希望休など）は null。
+ * スタッフは所属店舗（複数・空もある）。
+ */
+function doc_stores(PDO $pdo, string $coll, string $id, ?array $data): ?array
+{
+    static $clientStore = [];
+    switch ($coll) {
+        case 'stores':
+            return [(int)$id];
+        case 'clients':
+        case 'vehicles':
+        case 'routes':
+            return [(int)($data['store_id'] ?? 0)];
+        case 'staff':
+            return int_list($data['store_ids'] ?? []);
+        case 'shifts':
+        case 'daily':
+            return [(int)explode(':', $id)[0]];
+        case 'monthly':
+            $cid = explode(':', $id)[0];
+            if (!array_key_exists($cid, $clientStore)) {
+                $stmt = $pdo->prepare("SELECT data FROM eo_docs WHERE coll = 'clients' AND id = ?");
+                $stmt->execute([$cid]);
+                $row = $stmt->fetch();
+                $clientStore[$cid] = $row ? (int)((decode_data($row['data']) ?: [])['store_id'] ?? 0) : 0;
+            }
+            return [$clientStore[$cid]];
+        default:
+            return null;
+    }
+}
+
+/** いまのアカウントで見られるデータか */
+function can_see(PDO $pdo, string $coll, string $id, ?array $data): bool
+{
+    if (is_hq()) return true;
+    $stores = doc_stores($pdo, $coll, $id, $data);
+    return $stores === null || (bool)array_intersect($stores, acct_store_ids());
+}
+
+/**
+ * 保存・削除してよいか（本部以外）。だめなら理由を返す。
+ * $old は今のデータ（新しく作るときは null）、$new は保存する内容（削除のときは null）。
+ */
+function write_problem(PDO $pdo, string $coll, string $id, ?array $old, ?array $new): ?string
+{
+    if (is_hq()) return null;
+    if ($coll === 'stores' && ($old === null || $new === null)) return '店舗の追加・削除は本部のアカウントでしてください。';
+    if ($old !== null && !can_see($pdo, $coll, $id, $old)) return 'ほかの店舗のデータは変更できません。';
+    if ($new !== null && !can_see($pdo, $coll, $id, $new)) return 'ほかの店舗のデータは保存できません。';
+    if ($coll === 'staff') {
+        $mine = acct_store_ids();
+        $before = int_list($old['store_ids'] ?? []);
+        if ($new === null) {
+            if (array_diff($before, $mine)) return 'ほかの店舗にも所属しているスタッフは、本部・管轄のアカウントで削除してください。';
+        } else {
+            $added = array_diff(int_list($new['store_ids'] ?? []), $before);
+            if (array_diff($added, $mine)) return '受け持ちではない店舗にスタッフを追加することはできません。';
+        }
+    }
+    return null;
+}
+
+// ---------------- スタッフの表示名 ----------------
+/**
+ * スタッフの表示名をそろえる（苗字だけ。退職以外で同じ苗字の人がいれば、見分けられるまで名前の頭の文字を付ける）。
+ * 画面（src/lib/staff-name.ts）と同じ決まり。店舗のアカウントでは全員が見えないため、サーバーで全員分を決め直す。
+ * 変えた人数を返す。
+ */
+function sync_staff_names(PDO $pdo): int
+{
+    $clean = fn($s) => preg_replace('/[\s\x{3000}]+/u', '', (string)$s) ?? '';
+    $rows = [];
+    foreach ($pdo->query("SELECT id, data FROM eo_docs WHERE coll = 'staff' ORDER BY id") as $row) $rows[(string)$row['id']] = decode_data($row['data']) ?: [];
+    $names = [];
+    $groups = [];
+    foreach ($rows as $id => $s) {
+        $f = $clean($s['family_name'] ?? '');
+        if ($f === '') continue;
+        $names[$id] = $f;
+        if (($s['status'] ?? '在籍') !== '退職') $groups[$f][] = $id;
+    }
+    foreach ($groups as $family => $ids) {
+        if (count($ids) < 2) continue;
+        foreach ($ids as $id) {
+            $given = mb_str_split($clean($rows[$id]['given_name'] ?? ''));
+            $others = [];
+            foreach ($ids as $o) if ($o !== $id) $others[] = $clean($rows[$o]['given_name'] ?? '');
+            $k = 1;
+            while ($k < count($given)) {
+                $prefix = implode('', array_slice($given, 0, $k));
+                $clash = false;
+                foreach ($others as $o) if (str_starts_with($o, $prefix)) $clash = true;
+                if (!$clash) break;
+                $k++;
+            }
+            $names[$id] = $family . implode('', array_slice($given, 0, $k));
+        }
+    }
+    $changed = 0;
+    foreach ($names as $id => $name) {
+        if (($rows[$id]['name'] ?? '') === $name) continue;
+        $rows[$id]['name'] = $name;
+        put_doc($pdo, 'staff', (string)$id, $rows[$id]);
+        $changed++;
+    }
+    return $changed;
 }

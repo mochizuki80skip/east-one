@@ -1,5 +1,6 @@
 "use client";
 
+import { isHq, useAccount } from "@/lib/account";
 import { hideName } from "@/lib/privacy";
 import { useState, useTransition } from "react";
 import { parseAddressBook } from "@/lib/address-book";
@@ -14,6 +15,7 @@ import { btnPrimary, btnSecondary, input } from "./ui";
  * 位置は送迎の配車で「近い順・遠い順」に並べるときに使う。
  */
 export default function AddressBookImport({ storeId, clients, onDone }: { storeId: number; clients: ClientWithSlots[]; onDone?: () => void }) {
+  const hq = isHq(useAccount());
   const [text, setText] = useState("");
   const [fileName, setFileName] = useState("");
   const [msg, setMsg] = useState<{ text: string; bad?: boolean } | null>(null);
@@ -142,7 +144,8 @@ export default function AddressBookImport({ storeId, clients, onDone }: { storeI
         </button>
         {progress ? <span className="text-slate-600">{progress}</span> : msg && <span className={msg.bad ? "text-amber-800" : "text-slate-700"}>{msg.text}</span>}
       </div>
-      <div className="border-t border-slate-200 pt-3">
+      {hq && (
+        <div className="border-t border-slate-200 pt-3">
         <button
           className="rounded border border-red-300 bg-white px-3 py-1.5 text-red-700 hover:bg-red-50 disabled:opacity-50"
           disabled={pending}
@@ -161,8 +164,9 @@ export default function AddressBookImport({ storeId, clients, onDone }: { storeI
         >
           🗑 保存した住所録をすべて消す
         </button>
-        <span className="ml-2 text-xs text-slate-500">全店舗の利用者の住所・位置が消えます（送迎の「近い順・遠い順」は使えなくなります）。</span>
-      </div>
+        <span className="ml-2 text-xs text-slate-500">全店舗の利用者の住所・位置が消えます（送迎の「近い順・遠い順」は使えなくなります）。本部のアカウントだけが使えます。</span>
+        </div>
+      )}
     </div>
   );
 }

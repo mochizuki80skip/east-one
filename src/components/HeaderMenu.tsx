@@ -1,5 +1,6 @@
 "use client";
 
+import { isHq, useAccount } from "@/lib/account";
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import { getSeenUpdateId, LATEST_UPDATE_ID } from "@/lib/updates";
@@ -9,6 +10,7 @@ import OperatorChip from "./OperatorChip";
 /** ヘッダーのメニュー。ログイン前は表示しない（AuthGate がログイン状態を知らせる） */
 export default function HeaderMenu() {
   const [signedIn, setSignedIn] = useState(false);
+  const account = useAccount();
   /** まだ見ていない更新のお知らせがある */
   const [hasNew, setHasNew] = useState(false);
   useEffect(() => {
@@ -43,6 +45,9 @@ export default function HeaderMenu() {
         <Link href="/history/" className="hover:underline underline-offset-4">
           操作履歴
         </Link>
+        <Link href="/accounts/" className="hover:underline underline-offset-4">
+          {isHq(account) ? "アカウント" : "パスワード"}
+        </Link>
         <Link href="/guide/" className="hover:underline underline-offset-4">
           使い方
         </Link>
@@ -51,6 +56,12 @@ export default function HeaderMenu() {
           {hasNew && <span className="ml-1 rounded bg-white px-1 text-[10px] font-bold text-red-600">NEW</span>}
         </Link>
       </nav>
+      {account && (
+        <span className="rounded bg-white/15 px-2 py-0.5 text-xs" title={`ログイン中のアカウント（${account.role_label}）`}>
+          🔑 {account.name}
+          <span className="ml-1 text-brand-100">（{account.role_label}）</span>
+        </span>
+      )}
       <OperatorChip />
       <LogoutButton />
     </>

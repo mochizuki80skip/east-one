@@ -46,12 +46,12 @@ export default function HistoryView() {
     (e) =>
       (!who || e.staff_name === who) &&
       (!kind || kindOf(e) === kind) &&
-      (!text || JSON.stringify([e.action, e.items, e.extra]).includes(text)),
+      (!text || JSON.stringify([e.action, e.items, e.extra, e.account]).includes(text)),
   );
 
   return (
     <div className="space-y-4">
-      <PageTitle sub="いつ・誰（担当者）が・何をしたかの記録です（新しい順）。保存・削除、印刷・Excel の書き出し、ログイン・ログアウトが残ります。">操作履歴</PageTitle>
+      <PageTitle sub="いつ・どのアカウントで・誰（担当者）が・何をしたかの記録です（新しい順）。本部以外のアカウントでは、受け持ちの店舗のアカウントでの操作だけが出ます。保存・削除、印刷・Excel の書き出し、ログイン・ログアウトが残ります。">操作履歴</PageTitle>
       <div className="flex flex-wrap items-end gap-3 rounded border bg-white p-3 text-sm">
         <div>
           <label className={label}>期間</label>
@@ -90,6 +90,7 @@ export default function HistoryView() {
           <thead>
             <tr>
               <th className={th}>日時</th>
+              <th className={th}>アカウント</th>
               <th className={th}>担当者</th>
               <th className={th}>操作</th>
               <th className={th}>内容</th>
@@ -99,6 +100,10 @@ export default function HistoryView() {
             {shown.map((e) => (
               <tr key={e.id} className="align-top">
                 <td className={`${td} whitespace-nowrap text-xs`}>{e.at.slice(5, 16).replace("-", "/")}</td>
+                <td className={`${td} whitespace-nowrap text-xs`}>
+                  {e.account || <span className="text-slate-400">—</span>}
+                  {e.account_role && <div className="text-[10px] text-slate-400">{e.account_role}</div>}
+                </td>
                 <td className={`${td} whitespace-nowrap`}>
                   {e.staff_name || <span className="text-slate-400">—</span>}
                   {e.staff_how && <div className="text-[10px] text-slate-400">{e.staff_how}</div>}

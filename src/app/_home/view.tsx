@@ -1,5 +1,6 @@
 "use client";
 
+import { isHq, useAccount } from "@/lib/account";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { listClientsWithSlots, listStores, slotCountsOf } from "@/lib/data";
@@ -14,6 +15,7 @@ import UpdateBanner from "@/components/UpdateBanner";
 
 export default function HomeView() {
   const router = useRouter();
+  const hq = isHq(useAccount());
   const { data, error } = useLoad(async () => {
     const stores = await listStores();
     const counts = await Promise.all(stores.map(async (s) => slotCountsOf(await listClientsWithSlots(s.id))));
@@ -28,7 +30,8 @@ export default function HomeView() {
       <PageTitle sub={`今日: ${formatDateJa(today)}`}>店舗一覧</PageTitle>
       <UpdateBanner />
 
-      {data.length === 0 && (
+      {data.length === 0 && !hq && <Notice>このアカウントで見られる店舗がありません。本部に、アカウントの店舗の設定を確かめてもらってください。</Notice>}
+      {data.length === 0 && hq && (
         <Notice>
           <p className="font-semibold">まだ店舗が登録されていません。</p>
           <p className="mt-1">下のフォームから店舗を追加するか、動作確認用のサンプル（架空のデータ）を投入できます。</p>
@@ -76,7 +79,8 @@ export default function HomeView() {
         })}
       </div>
 
-      <Card title="店舗を追加">
+      {hq && (
+        <Card title="店舗を追加">
         <form
           action={async (fd) => {
             const id = await submitStore(fd);
@@ -94,7 +98,8 @@ export default function HomeView() {
           </div>
           <button className={btnPrimary}>追加して設定へ</button>
         </form>
-      </Card>
+        </Card>
+      )}
     </div>
   );
 }

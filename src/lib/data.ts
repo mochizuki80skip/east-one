@@ -17,6 +17,7 @@ import type { AddressEntry } from "./address-book";
 import { hasPoint } from "./geo";
 import { normalizeName } from "./import";
 import { displayNames, fullNameOf } from "./staff-name";
+import { getAccount, isHq } from "./account";
 import { isEmptySlotNote } from "./slot-notes";
 import { driverGroupOf, type TransportHistory } from "./transport";
 import type { TrainingHistory } from "./timetable";
@@ -109,7 +110,8 @@ const withSkills = (s: Staff): Staff => ({ ...s, skills: joinList(normalizeSkill
 export async function listStaff(opts: { storeId?: number; activeOnly?: boolean } = {}): Promise<Staff[]> {
   return (await all<Staff>("staff"))
     .map(withSkills)
-    .filter((s) => !opts.storeId || splitList(s.store_ids).includes(String(opts.storeId)))
+    // 店舗ごとの一覧（シフト・スケジュールなど）には「出さない」人を入れない
+    .filter((s) => !opts.storeId || (splitList(s.store_ids).includes(String(opts.storeId)) && !s.no_shift))
     .filter((s) => !opts.activeOnly || s.status === "在籍")
     .sort(byOrder);
 }
@@ -136,8 +138,10 @@ export async function saveStaff(s: Omit<Staff, "id" | "store_ids"> & { id?: numb
 /** 表示名を付け直した保存内容（always に入れた人は名前が変わらなくても保存する） */
 function namedOps(staff: Staff[], always = new Set<number>()): BatchOp[] {
   const names = displayNames(staff);
+  // 本部以外は全員が見えないので、ほかの人の名前はサーバーがそろえる（ここでは直さない）
+  const all = isHq(getAccount());
   return staff
-    .filter((x) => always.has(x.id) || (names.get(x.id) ?? x.name) !== x.name)
+    .filter((x) => always.has(x.id) || (all && (names.get(x.id) ?? x.name) !== x.name))
     .map((x) => put("staff", x.id, { ...x, name: names.get(x.id) ?? x.name }));
 }
 /** スタッフの表示名を今のルール（苗字・同じ苗字なら頭文字）にそろえる。変えた人数を返す */

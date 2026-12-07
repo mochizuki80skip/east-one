@@ -205,6 +205,13 @@ export default function StaffForm({ staff, stores, defaultStoreId }: { staff?: S
               </label>
             ))}
           </div>
+          <label className="mt-2 inline-flex items-center gap-2 text-sm">
+            <input type="checkbox" name="no_shift" value="1" defaultChecked={!!staff?.no_shift} />
+            シフト表・日々のスケジュールに出さない（本部・管轄など、担当者として選ぶだけの人）
+          </label>
+          <p className="mt-1 text-xs text-slate-500">
+            本部の人は店舗のチェックを外し、管轄の人は受け持ちの店舗にチェックして「出さない」にすると、担当者の確認で名前を選べます（そのアカウントで見られる店舗の人だけが出ます）。
+          </p>
         </div>
         <div>
           <label className={label}>勤務できる曜日</label>

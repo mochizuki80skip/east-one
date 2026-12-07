@@ -3,12 +3,21 @@
 import Image from "next/image";
 import { useEffect, useState, type ReactNode } from "react";
 import { api, type ServerCheck } from "@/lib/api";
+import { setAccount } from "@/lib/account";
+import { clearOperator } from "@/lib/operator";
 import { btnPrimary, input } from "./ui";
 
 /** ログインしていなければログイン画面を出す */
 export default function AuthGate({ children }: { children: ReactNode }) {
   const [state, setState] = useState<"checking" | "in" | "out">("checking");
   const [error, setError] = useState("");
+  const [loginId, setLoginId] = useState(() => {
+    try {
+      return window.localStorage.getItem("eo-login-id") ?? "";
+    } catch {
+      return "";
+    }
+  });
   const [password, setPassword] = useState("");
   const [busy, setBusy] = useState(false);
   const [check, setCheck] = useState<ServerCheck | string | null>(null);
@@ -16,13 +25,17 @@ export default function AuthGate({ children }: { children: ReactNode }) {
   useEffect(() => {
     api
       .me()
-      .then(() => setState("in"))
+      .then((r) => {
+        setAccount(r.account ?? null);
+        setState("in");
+      })
       .catch((e) => {
         setState("out");
         if (e.status !== 401) setError(e.message);
       });
     const onAuth = (e: Event) => {
       setState("out");
+      setAccount(null);
       // 自動ログアウトなど、理由があれば表示する
       const msg = (e as CustomEvent<string>).detail;
       if (typeof msg === "string" && msg && msg !== "ログインが必要です。") setError(msg);
@@ -50,7 +63,15 @@ export default function AuthGate({ children }: { children: ReactNode }) {
             setBusy(true);
             setError("");
             try {
-              await api.login(password);
+              const r = await api.login(loginId.trim(), password);
+              // 別のアカウントで入ったときは、前の担当者を引き継がない
+              clearOperator();
+              setAccount(r.account ?? null);
+              try {
+                window.localStorage.setItem("eo-login-id", loginId.trim());
+              } catch {
+                // 覚えられなくても使える
+              }
               setPassword("");
               setState("in");
             } catch (err) {
@@ -62,9 +83,29 @@ export default function AuthGate({ children }: { children: ReactNode }) {
           className="space-y-3"
         >
           <label className="block text-sm">
-            パスワード
-            <input type="password" value={password} onChange={(e) => setPassword(e.target.value)} autoFocus className={`${input} mt-1 w-full`} />
+            ログイン ID
+            <input
+              value={loginId}
+              onChange={(e) => setLoginId(e.target.value)}
+              autoComplete="username"
+              autoCapitalize="none"
+              spellCheck={false}
+              autoFocus={!loginId}
+              className={`${input} mt-1 w-full`}
+            />
           </label>
+          <label className="block text-sm">
+            パスワード
+            <input
+              type="password"
+              value={password}
+              onChange={(e) => setPassword(e.target.value)}
+              autoComplete="current-password"
+              autoFocus={!!loginId}
+              className={`${input} mt-1 w-full`}
+            />
+          </label>
+          <p className="text-xs text-slate-500">店舗・管轄・本部のアカウントの ID とパスワードを入れます。（アカウントを作る前の初期設定では、ID は空のまま設定ファイルのパスワードでログインします）</p>
           <button disabled={busy || !password} className={`${btnPrimary} w-full justify-center`}>
             ログイン
           </button>

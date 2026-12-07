@@ -122,6 +122,7 @@ export async function submitStaff(fd: FormData): Promise<number | undefined> {
     note: str(fd, "note"),
     sort_order: num(fd, "sort_order"),
     storeIds: ids(fd, "store_ids"),
+    no_shift: fd.get("no_shift") ? 1 : 0,
   });
 }
 

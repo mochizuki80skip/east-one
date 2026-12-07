@@ -2,12 +2,13 @@
  * PHP API（Xサーバー上の /api/index.php）との通信。
  * データは「種別(c) + ID + JSON」の文書として保存される。
  */
+import type { Account } from "./account";
 import { askOperator, getOperator, touchOperator } from "./operator";
 
 export const API_URL = process.env.NEXT_PUBLIC_API_URL || "/api/index.php";
 
 /** 担当者番号を付けて送る操作（保存・書き出しの記録） */
-const OPERATOR_ACTIONS = new Set(["batch", "audit", "clear_addresses"]);
+const OPERATOR_ACTIONS = new Set(["batch", "audit", "clear_addresses", "account_save", "account_delete"]);
 
 export class ApiError extends Error {
   constructor(
@@ -97,8 +98,15 @@ export type ServerCheck = {
 
 export const api = {
   check: () => call<ServerCheck>("check"),
-  me: () => call<{ user: string; ai: boolean; idle_minutes?: number }>("me"),
-  login: (password: string) => call<{ ok: true; idle_minutes?: number }>("login", { body: { password } }),
+  me: () => call<{ user: string; ai: boolean; idle_minutes?: number; account?: Account }>("me"),
+  login: (loginId: string, password: string) => call<{ ok: true; idle_minutes?: number; account?: Account }>("login", { body: { login_id: loginId, password } }),
+  /** アカウント（本部だけ） */
+  accounts: () => call<{ accounts: Account[]; master_allowed: boolean }>("accounts"),
+  accountSave: (a: { id?: number | null; login_id: string; name: string; role: string; store_ids: number[]; active: boolean; password?: string }) =>
+    call<{ id: number; relogin: boolean }>("account_save", { body: a }),
+  accountDelete: (id: number) => call<{ ok: true }>("account_delete", { body: { id } }),
+  /** 自分のアカウントのパスワードを変える */
+  accountPassword: (current: string, next: string) => call<{ ok: true }>("account_password", { body: { current, next } }),
   logout: (reason = "") => call<{ ok: true }>("logout", { body: { reason } }),
   /** 担当者番号（担当者カードのバーコード）を確かめる */
   operator: (code: string) => call<{ id: number; name: string }>("operator", { body: { code } }),
@@ -128,6 +136,9 @@ export type AuditEntry = {
   staff_name: string;
   /** 担当者の確かめ方（名前を選択・担当者番号） */
   staff_how?: string;
+  /** どのアカウントでの操作か */
+  account?: string;
+  account_role?: string;
   action: string;
   items: { op: string; target: string; fields?: string[] }[];
   extra?: Record<string, unknown>;

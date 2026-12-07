@@ -68,6 +68,7 @@ switch ($action) {
         if ($method !== 'POST') fail(405, 'POST で送信してください。');
         require_ajax();
         $password = (string)(body()['password'] ?? '');
+        $loginId = trim((string)(body()['login_id'] ?? ''));
         $expected = (string)(config()['password'] ?? '');
         if ($expected === '' || $expected === 'ここにパスワードを入れる') fail(500, 'config.php でパスワードを設定してください。');
         $pdo = db();
@@ -76,24 +77,44 @@ switch ($action) {
         if ($locked > 0) {
             fail(429, 'パスワードを続けて間違えたため、ログインを止めています。あと ' . (int)ceil($locked / 60) . ' 分ほど待ってからお試しください。');
         }
-        if (!hash_equals($expected, $password)) {
+        // ログイン ID が空なら config.php のパスワード（本部のアカウントを作るまでの初期設定用）
+        $account = null;
+        if ($loginId === '') {
+            if (!master_login_allowed($pdo)) fail(400, 'ログイン ID を入れてください。');
+            if (hash_equals($expected, $password)) $account = master_account();
+        } else {
+            $found = find_account_by_login($pdo, $loginId);
+            // 見つからないときも同じくらい時間をかける（ID があるかどうかを分からないようにする）
+            $hash = (string)($found['password_hash'] ?? '$2y$10$XLkfaPf6TjwMb2VG2PvqVuTcUkruVCEuNxuPeJ1cAok//3unD9EQ6');
+            if (password_verify($password, $hash) && $found && !empty($found['active'])) $account = $found;
+        }
+        if ($account === null) {
             usleep(800000);
             $lock = login_failed($pdo);
-            audit_write($pdo, null, $lock ? 'ログイン停止' : 'ログイン失敗', [], $lock ? ['理由' => 'パスワードを' . LOGIN_MAX_FAILS . '回続けて間違えました'] : []);
+            $who = $loginId !== '' ? (find_account_by_login($pdo, $loginId) ?? ['name' => "（ID: " . mb_substr($loginId, 0, 32) . "）"]) : ['name' => '（ID なし）'];
+            audit_write($pdo, null, $lock ? 'ログイン停止' : 'ログイン失敗', [], $lock ? ['理由' => 'パスワードを' . LOGIN_MAX_FAILS . '回続けて間違えました'] : [], $who);
             if ($lock) fail(429, 'パスワードを ' . LOGIN_MAX_FAILS . ' 回続けて間違えたため、' . (int)($lock / 60) . ' 分間ログインを止めます。');
-            fail(401, 'パスワードが違います。');
+            fail(401, $loginId === '' ? 'パスワードが違います。' : 'ログイン ID かパスワードが違います。');
         }
         login_succeeded($pdo);
-        session_regenerate_id(true);
-        $_SESSION['eo_user'] = 'staff';
-        $_SESSION['eo_last'] = time();
-        audit_write($pdo, null, 'ログイン', []);
-        json_out(['ok' => true, 'idle_minutes' => (int)(idle_seconds() / 60)]);
+        if (empty($account['master'])) {
+            if (password_needs_rehash((string)$account['password_hash'], PASSWORD_DEFAULT)) $account['password_hash'] = password_hash($password, PASSWORD_DEFAULT);
+            $account['last_login'] = now();
+            $row = $account;
+            unset($row['id']);
+            put_doc($pdo, 'accounts', (string)$account['id'], $row);
+        }
+        sign_in($account);
+        audit_write($pdo, null, 'ログイン', [], [], $account);
+        json_out(['ok' => true, 'idle_minutes' => (int)(idle_seconds() / 60), 'account' => account_public($account)]);
     }
 
     case 'logout': {
         require_ajax();
-        if (!empty($_SESSION['eo_user'])) audit_write(db(), null, 'ログアウト', [], ['理由' => (string)(body()['reason'] ?? '')]);
+        if (!empty($_SESSION['eo_user'])) {
+            $pdo = db();
+            audit_write($pdo, null, 'ログアウト', [], ['理由' => (string)(body()['reason'] ?? '')], load_session_account($pdo));
+        }
         $_SESSION = [];
         session_destroy();
         json_out(['ok' => true]);
@@ -102,7 +123,12 @@ switch ($action) {
     case 'me': {
         require_login();
         db();
-        json_out(['user' => $_SESSION['eo_user'], 'ai' => trim((string)(config()['anthropic_api_key'] ?? '')) !== '', 'idle_minutes' => (int)(idle_seconds() / 60)]);
+        json_out([
+            'user' => $_SESSION['eo_user'],
+            'ai' => trim((string)(config()['anthropic_api_key'] ?? '')) !== '',
+            'idle_minutes' => (int)(idle_seconds() / 60),
+            'account' => account_public(acct()),
+        ]);
     }
 
     case 'list': {
@@ -114,11 +140,15 @@ switch ($action) {
         if (isset($_GET['to'])) { $sql .= ' AND id <= ?'; $args[] = check_id((string)$_GET['to']); }
         if (isset($_GET['prefix'])) { $sql .= ' AND id LIKE ?'; $args[] = check_id((string)$_GET['prefix']) . '%'; }
         if (isset($_GET['suffix'])) { $sql .= ' AND id LIKE ?'; $args[] = '%' . check_id((string)$_GET['suffix']); }
-        $stmt = db()->prepare($sql . ' ORDER BY id');
+        $pdo = db();
+        $stmt = $pdo->prepare($sql . ' ORDER BY id');
         $stmt->execute($args);
         $docs = [];
-        foreach ($stmt as $row) {
-            $docs[] = ['id' => $row['id'], 'data' => decode_data($row['data']), 'updated_at' => $row['updated_at']];
+        foreach ($stmt->fetchAll() as $row) {
+            $data = decode_data($row['data']);
+            // 受け持ちではない店舗のデータは返さない
+            if (!can_see($pdo, $coll, (string)$row['id'], $data)) continue;
+            $docs[] = ['id' => $row['id'], 'data' => $data, 'updated_at' => $row['updated_at']];
         }
         json_out(['docs' => $docs]);
     }
@@ -127,10 +157,13 @@ switch ($action) {
         require_login();
         $coll = check_coll((string)($_GET['c'] ?? ''));
         $id = check_id((string)($_GET['id'] ?? ''));
-        $stmt = db()->prepare('SELECT data, updated_at FROM eo_docs WHERE coll = ? AND id = ?');
+        $pdo = db();
+        $stmt = $pdo->prepare('SELECT data, updated_at FROM eo_docs WHERE coll = ? AND id = ?');
         $stmt->execute([$coll, $id]);
         $row = $stmt->fetch();
-        json_out(['doc' => $row ? ['id' => $id, 'data' => decode_data($row['data']), 'updated_at' => $row['updated_at']] : null]);
+        $data = $row ? decode_data($row['data']) : null;
+        if ($row && !can_see($pdo, $coll, $id, $data)) $row = false;
+        json_out(['doc' => $row ? ['id' => $id, 'data' => $data, 'updated_at' => $row['updated_at']] : null]);
     }
 
     case 'batch': {
@@ -152,6 +185,10 @@ switch ($action) {
                 $coll = check_coll((string)($op['c'] ?? ''));
                 if (($op['op'] ?? '') === 'delete') {
                     $id = check_id((string)($op['id'] ?? ''));
+                    $sel = $pdo->prepare('SELECT data FROM eo_docs WHERE coll = ? AND id = ?');
+                    $sel->execute([$coll, $id]);
+                    $cur = $sel->fetch();
+                    if ($cur && ($why = write_problem($pdo, $coll, $id, decode_data($cur['data']) ?: [], null))) fail(403, $why);
                     $logItems[] = ['op' => '削除', 'target' => audit_target($pdo, $coll, $id, null)];
                     $pdo->prepare('DELETE FROM eo_docs WHERE coll = ? AND id = ?')->execute([$coll, $id]);
                     $results[] = ['c' => $coll, 'id' => $id];
@@ -170,6 +207,12 @@ switch ($action) {
                 $sel->execute([$coll, $id]);
                 $row = $sel->fetch();
                 $old = $row ? (decode_data($row['data']) ?: []) : null;
+                if ($why = write_problem($pdo, $coll, $id, $old, $data)) fail(403, $why);
+                if ($coll === 'staff' && $old !== null && !is_hq()) {
+                    // 受け持ちではない店舗の所属は、画面に出ていないので消さずに残す
+                    $keep = array_diff(int_list($old['store_ids'] ?? []), acct_store_ids());
+                    $data['store_ids'] = implode(',', array_values(array_unique(array_merge(int_list($data['store_ids'] ?? []), $keep))));
+                }
                 if ($coll === 'staff') {
                     // 担当者番号は画面から送られてこなくても消さない（無ければあとで振る）。"new" は作り直し（カードをなくしたとき）
                     if (($data['code'] ?? '') === 'new') unset($data['code']);
@@ -198,7 +241,10 @@ switch ($action) {
                 }
                 $results[] = ['c' => $coll, 'id' => $id] + ($rev !== null ? ['rev' => $rev] : []);
             }
-            if ($staffTouched) assign_staff_codes($pdo);
+            if ($staffTouched) {
+                sync_staff_names($pdo);
+                assign_staff_codes($pdo);
+            }
             if ($logItems) audit_write($pdo, $operator, '保存', array_slice($logItems, 0, 300), count($logItems) > 300 ? ['ほか' => count($logItems) - 300 . '件'] : []);
             $pdo->commit();
         } catch (Throwable $e) {
@@ -257,7 +303,14 @@ switch ($action) {
         $stmt = db()->prepare("SELECT id, data FROM eo_docs WHERE coll = 'audit' AND id >= ? AND id < ? ORDER BY id DESC LIMIT 2000");
         $stmt->execute([substr($from, 0, 8), substr($to, 0, 8) . '99']);
         $out = [];
-        foreach ($stmt as $row) $out[] = ['id' => $row['id']] + (decode_data($row['data']) ?: []);
+        $hq = is_hq();
+        $mine = acct_store_ids();
+        foreach ($stmt as $row) {
+            $e = decode_data($row['data']) ?: [];
+            // 本部以外は、受け持ちの店舗のアカウントでの操作だけ
+            if (!$hq && !array_intersect(int_list($e['account_stores'] ?? []), $mine)) continue;
+            $out[] = ['id' => $row['id']] + $e;
+        }
         json_out(['entries' => $out]);
     }
 
@@ -267,6 +320,7 @@ switch ($action) {
         require_login();
         require_ajax();
         $pdo = db();
+        require_hq();
         $operator = require_operator($pdo);
         $pdo->beginTransaction();
         try {
@@ -292,6 +346,123 @@ switch ($action) {
             throw $e;
         }
         json_out(['clients' => $cleared, 'cache' => $cache]);
+    }
+
+    case 'accounts': {
+        // アカウントの一覧（本部だけ）
+        require_login();
+        require_hq();
+        $pdo = db();
+        json_out(['accounts' => array_values(array_map('account_public', account_rows($pdo))), 'master_allowed' => master_login_allowed($pdo)]);
+    }
+
+    case 'account_save': {
+        // アカウントを作る・直す（本部だけ）。password を入れたときだけパスワードを変える
+        if ($method !== 'POST') fail(405, 'POST で送信してください。');
+        require_login();
+        require_ajax();
+        require_hq();
+        $pdo = db();
+        $operator = require_operator($pdo);
+        $b = body();
+        $id = (int)($b['id'] ?? 0);
+        $rows = account_rows($pdo);
+        $old = $id ? ($rows[$id] ?? null) : null;
+        if ($id && !$old) fail(404, 'アカウントが見つかりません。');
+        $loginId = trim((string)($b['login_id'] ?? ''));
+        $name = trim((string)($b['name'] ?? ''));
+        $role = (string)($b['role'] ?? '');
+        $stores = int_list($b['store_ids'] ?? []);
+        $active = !empty($b['active']);
+        $password = (string)($b['password'] ?? '');
+        if (!preg_match('/^[A-Za-z0-9_.\-]{3,32}$/', $loginId)) fail(400, 'ログイン ID は半角の英数字（3〜32 文字。- _ . も使えます）にしてください。');
+        foreach ($rows as $r) {
+            if ($r['id'] !== $id && strcasecmp((string)($r['login_id'] ?? ''), $loginId) === 0) fail(400, 'そのログイン ID はもう使われています。');
+        }
+        if ($name === '' || mb_strlen($name) > 40) fail(400, 'アカウントの名前（例: 三島店、本部、東部管轄）を入れてください。');
+        if (!isset(ACCOUNT_ROLES[$role])) fail(400, '種別（本部・管轄・店舗）を選んでください。');
+        if ($role === 'hq') $stores = [];
+        if ($role === 'store' && count($stores) !== 1) fail(400, '店舗のアカウントは、店舗を 1 つ選んでください。');
+        if ($role === 'area' && count($stores) < 1) fail(400, '管轄のアカウントは、受け持つ店舗を選んでください。');
+        if (!$old && $password === '') fail(400, 'パスワードを入れてください。');
+        if ($password !== '' && ($why = account_password_problem($password))) fail(400, $why);
+        $me = acct();
+        if ($old && ($me['id'] ?? null) === $id && ($role !== 'hq' || !$active)) fail(400, '自分のアカウントの種別を変えたり、止めたりすることはできません。');
+        if ($old && ($old['role'] ?? '') === 'hq' && !empty($old['active']) && ($role !== 'hq' || !$active) && active_hq_count($pdo, $id) === 0) {
+            fail(400, '本部のアカウントが無くなってしまうため変更できません。先に別の本部アカウントを作ってください。');
+        }
+        $data = [
+            'login_id' => $loginId,
+            'name' => $name,
+            'role' => $role,
+            'store_ids' => $stores,
+            'active' => $active,
+            'password_hash' => $password !== '' ? password_hash($password, PASSWORD_DEFAULT) : (string)($old['password_hash'] ?? ''),
+            // パスワードを変えた・止めたときは、そのアカウントでログイン中の端末をログアウトさせる
+            'ver' => (int)($old['ver'] ?? 0) + ($password !== '' || ($old && !$active) ? 1 : 0),
+            'last_login' => (string)($old['last_login'] ?? ''),
+            'created_at' => (string)($old['created_at'] ?? now()),
+        ];
+        $pdo->beginTransaction();
+        $newId = $id ?: next_id($pdo, 'accounts');
+        put_doc($pdo, 'accounts', (string)$newId, $data);
+        $changed = [];
+        foreach (['login_id' => 'ログイン ID', 'name' => '名前', 'role' => '種別', 'store_ids' => '店舗', 'active' => '使用中'] as $k => $label) {
+            if (!$old || json_encode($old[$k] ?? null) !== json_encode($data[$k])) $changed[] = $label;
+        }
+        if ($password !== '') $changed[] = 'パスワード';
+        audit_write($pdo, $operator, '保存', [['op' => $old ? '変更' : '追加', 'target' => 'アカウント ' . $name . '（' . ACCOUNT_ROLES[$role] . '）', 'fields' => $changed]]);
+        $pdo->commit();
+        // 初期設定（config.php のパスワード）でログイン中に本部アカウントを作ったら、作ったアカウントで入り直してもらう
+        json_out(['id' => $newId, 'relogin' => !empty($me['master']) && !master_login_allowed($pdo)]);
+    }
+
+    case 'account_delete': {
+        if ($method !== 'POST') fail(405, 'POST で送信してください。');
+        require_login();
+        require_ajax();
+        require_hq();
+        $pdo = db();
+        $operator = require_operator($pdo);
+        $id = (int)(body()['id'] ?? 0);
+        $old = account_rows($pdo)[$id] ?? null;
+        if (!$old) fail(404, 'アカウントが見つかりません。');
+        if ((acct()['id'] ?? null) === $id) fail(400, '自分のアカウントは削除できません。');
+        if (($old['role'] ?? '') === 'hq' && !empty($old['active']) && active_hq_count($pdo, $id) === 0) fail(400, '本部のアカウントが無くなってしまうため削除できません。');
+        $pdo->beginTransaction();
+        $pdo->prepare("DELETE FROM eo_docs WHERE coll = 'accounts' AND id = ?")->execute([(string)$id]);
+        audit_write($pdo, $operator, '保存', [['op' => '削除', 'target' => 'アカウント ' . ($old['name'] ?? '') . '（' . (ACCOUNT_ROLES[$old['role'] ?? ''] ?? '') . '）']]);
+        $pdo->commit();
+        json_out(['ok' => true]);
+    }
+
+    case 'account_password': {
+        // 自分のアカウントのパスワードを変える
+        if ($method !== 'POST') fail(405, 'POST で送信してください。');
+        require_login();
+        require_ajax();
+        $pdo = db();
+        $me = acct();
+        if (!empty($me['master'])) fail(400, '初期設定のパスワードは config.php で変えてください。');
+        $current = (string)(body()['current'] ?? '');
+        $next = (string)(body()['next'] ?? '');
+        if (!password_verify($current, (string)($me['password_hash'] ?? ''))) {
+            usleep(800000);
+            fail(400, '今のパスワードが違います。');
+        }
+        if ($why = account_password_problem($next)) fail(400, $why);
+        if ($current === $next) fail(400, '今と同じパスワードです。');
+        $row = $me;
+        unset($row['id']);
+        $row['password_hash'] = password_hash($next, PASSWORD_DEFAULT);
+        $row['ver'] = (int)($me['ver'] ?? 0) + 1;
+        $pdo->beginTransaction();
+        put_doc($pdo, 'accounts', (string)$me['id'], $row);
+        audit_write($pdo, null, 'パスワード変更', [['op' => '変更', 'target' => 'アカウント ' . ($me['name'] ?? '')]]);
+        $pdo->commit();
+        // この端末はログインしたままにする（ほかの端末はログアウト）
+        $_SESSION['eo_account']['ver'] = $row['ver'];
+        json_out(['ok' => true]);
     }
 
     case 'generate': {

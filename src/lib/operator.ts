@@ -7,7 +7,7 @@
  */
 export type Operator = { code: string; id: number; name: string; until: number };
 
-export const OPERATOR_MINUTES = 15;
+export const OPERATOR_MINUTES = 30;
 const KEY = "eo-operator";
 
 function load(): Operator | null {

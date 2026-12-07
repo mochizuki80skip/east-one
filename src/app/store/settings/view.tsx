@@ -1,5 +1,6 @@
 "use client";
 
+import { isHq, useAccount } from "@/lib/account";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { deleteRoute, deleteStore, deleteVehicle, getStore, listRoutes, listStaff, listVehicles } from "@/lib/data";
@@ -14,6 +15,7 @@ import { useQuery } from "@/components/useQuery";
 export default function SettingsView() {
   const { store: storeId } = useQuery();
   const router = useRouter();
+  const hq = isHq(useAccount());
   const { data, error, reload } = useLoad(async () => {
     const [store, vehicles, routes, staff] = await Promise.all([
       getStore(storeId),
@@ -293,7 +295,8 @@ export default function SettingsView() {
         </div>
       </Card>
 
-      <Card title="店舗の削除">
+      {hq && (
+        <Card title="店舗の削除">
         <div className="flex items-center gap-3">
           <p className="text-sm text-slate-600">この店舗の利用者・シフト・スケジュール・月次報告もすべて削除されます。</p>
           <button
@@ -307,7 +310,8 @@ export default function SettingsView() {
             店舗を削除
           </button>
         </div>
-      </Card>
+        </Card>
+      )}
     </div>
   );
 }

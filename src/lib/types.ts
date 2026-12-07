@@ -52,6 +52,8 @@ export type Staff = {
   sort_order: number;
   /** 所属店舗（カンマ区切りID） */
   store_ids: string;
+  /** シフト表・日々のスケジュールに出さない（本部・管轄など、担当者として選ぶだけの人） */
+  no_shift?: number;
 };
 
 /** 居宅介護支援事業所（ケアマネの所属先） */
