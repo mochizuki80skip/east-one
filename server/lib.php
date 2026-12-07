@@ -73,6 +73,7 @@ function db(): PDO
     $pdo->setAttribute(PDO::ATTR_ERRMODE, PDO::ERRMODE_EXCEPTION);
     $pdo->setAttribute(PDO::ATTR_DEFAULT_FETCH_MODE, PDO::FETCH_ASSOC);
     migrate($pdo);
+    encrypt_existing($pdo);
     return $pdo;
 }
 
@@ -117,6 +118,9 @@ function server_check(): array
     }
     $pw = (string)($c['password'] ?? '');
     $out['password_set'] = $pw !== '' && $pw !== 'ここにパスワードを入れる';
+    // 12 文字以上で、数字だけ・英字だけではないこと
+    $out['password_strong'] = mb_strlen($pw) >= 12 && !preg_match('/^\d+$/', $pw) && !preg_match('/^[A-Za-z]+$/', $pw);
+    $out['encryption'] = !empty($c['data_key']) || is_file(key_file()) ? '有効' : (function_exists('openssl_encrypt') ? '次に使ったときに有効になります' : '使えません（openssl がありません）');
     $out['ai_key'] = trim((string)($c['anthropic_api_key'] ?? '')) !== '';
     $d = $c['db'] ?? [];
     try {
@@ -185,7 +189,7 @@ function next_id(PDO $pdo, string $coll): int
 
 function put_doc(PDO $pdo, string $coll, string $id, array $data): void
 {
-    $json = json_encode($data, JSON_UNESCAPED_UNICODE);
+    $json = encode_data($data);
     $sql = is_mysql($pdo)
         ? 'INSERT INTO eo_docs (coll, id, data, updated_at) VALUES (?, ?, ?, ?) ON DUPLICATE KEY UPDATE data = VALUES(data), updated_at = VALUES(updated_at)'
         : 'INSERT INTO eo_docs (coll, id, data, updated_at) VALUES (?, ?, ?, ?) ON CONFLICT(coll, id) DO UPDATE SET data = excluded.data, updated_at = excluded.updated_at';
@@ -247,7 +251,7 @@ function login_state(PDO $pdo): array
     $stmt = $pdo->prepare('SELECT data FROM eo_docs WHERE coll = ? AND id = ?');
     $stmt->execute(['auth', sha1(client_ip())]);
     $row = $stmt->fetch();
-    return $row ? (json_decode($row['data'], true) ?: []) : [];
+    return $row ? (decode_data($row['data']) ?: []) : [];
 }
 /** ロック中なら残りの秒数（ロックしていなければ 0） */
 function login_locked_for(PDO $pdo): int
@@ -278,7 +282,7 @@ function active_staff(PDO $pdo): array
     $load = function () use ($pdo): array {
         $out = [];
         foreach ($pdo->query("SELECT data FROM eo_docs WHERE coll = 'staff'") as $row) {
-            $s = json_decode($row['data'], true) ?: [];
+            $s = decode_data($row['data']) ?: [];
             if (($s['status'] ?? '在籍') === '在籍') $out[] = $s;
         }
         return $out;
@@ -318,7 +322,7 @@ function find_operator(PDO $pdo, string $value): ?array
 function assign_staff_codes(PDO $pdo): int
 {
     $rows = [];
-    foreach ($pdo->query("SELECT id, data FROM eo_docs WHERE coll = 'staff' ORDER BY id") as $row) $rows[] = [$row['id'], json_decode($row['data'], true) ?: []];
+    foreach ($pdo->query("SELECT id, data FROM eo_docs WHERE coll = 'staff' ORDER BY id") as $row) $rows[] = [$row['id'], decode_data($row['data']) ?: []];
     $used = [];
     $changed = 0;
     foreach ($rows as [$id, $s]) {
@@ -389,7 +393,7 @@ function audit_target(PDO $pdo, string $coll, string $id, ?array $data): string
             $stmt = $pdo->prepare('SELECT data FROM eo_docs WHERE coll = ? AND id = ?');
             $stmt->execute([$c, $i]);
             $row = $stmt->fetch();
-            $names[$k] = $row ? (string)((json_decode($row['data'], true) ?: [])['name'] ?? '') : '';
+            $names[$k] = $row ? (string)((decode_data($row['data']) ?: [])['name'] ?? '') : '';
         }
         return $names[$k];
     };
@@ -418,4 +422,91 @@ function audit_changed_keys(?array $old, ?array $new): array
         if (json_encode($old[$k] ?? null) !== json_encode($new[$k] ?? null)) $out[] = (string)$k;
     }
     return $out;
+}
+
+// ---------------- データの暗号化（データベースの中身を、鍵が無ければ読めない形で保存する） ----------------
+// 鍵は api/data/key.php（ブラウザからは読めない）に自動で作る。config.php に 'data_key'（base64）があればそちらを使う。
+// ★ 鍵ファイルを消すとデータが読めなくなる。バックアップを取っておくこと。
+const ENC_PREFIX = 'enc1:';
+
+function key_file(): string
+{
+    return __DIR__ . '/data/key.php';
+}
+
+/** データの鍵（32 バイト）。作れない環境では null（暗号化せずに保存） */
+function data_key(): ?string
+{
+    static $key = false;
+    if ($key !== false) return $key;
+    $configured = (string)(config()['data_key'] ?? '');
+    if ($configured !== '') {
+        $raw = base64_decode($configured, true);
+        return $key = ($raw !== false && strlen($raw) === 32) ? $raw : null;
+    }
+    $file = key_file();
+    if (is_file($file)) {
+        $b64 = require $file;
+        $raw = is_string($b64) ? base64_decode($b64, true) : false;
+        if ($raw === false || strlen($raw) !== 32) fail(500, '暗号化の鍵ファイル（api/data/key.php）が壊れています。バックアップから戻してください。');
+        return $key = $raw;
+    }
+    if (!function_exists('openssl_encrypt') || !is_dir(dirname($file)) || !is_writable(dirname($file))) return $key = null;
+    $raw = random_bytes(32);
+    $php = "<?php\n// East-one 業務サポート データの暗号化の鍵。消したり書き換えたりするとデータが読めなくなります。必ずバックアップを取ってください。\nreturn '" . base64_encode($raw) . "';\n";
+    if (@file_put_contents($file, $php, LOCK_EX) === false) return $key = null;
+    @chmod($file, 0600);
+    return $key = $raw;
+}
+
+/** 保存する形にする（鍵があれば AES-256-GCM で暗号化） */
+function encode_data(array $data): string
+{
+    $json = (string)json_encode($data, JSON_UNESCAPED_UNICODE);
+    $key = data_key();
+    if ($key === null) return $json;
+    $iv = random_bytes(12);
+    $tag = '';
+    $ct = openssl_encrypt($json, 'aes-256-gcm', $key, OPENSSL_RAW_DATA, $iv, $tag);
+    if ($ct === false) fail(500, 'データの暗号化に失敗しました。');
+    return ENC_PREFIX . base64_encode($iv . $tag . $ct);
+}
+
+/** 保存された形から元に戻す（暗号化される前の古いデータもそのまま読める） */
+function decode_data(?string $raw): ?array
+{
+    if ($raw === null) return null;
+    if (str_starts_with($raw, ENC_PREFIX)) {
+        $key = data_key();
+        $bin = base64_decode(substr($raw, strlen(ENC_PREFIX)), true);
+        if ($key === null || $bin === false || strlen($bin) < 29) fail(500, '暗号化されたデータを読めません（鍵ファイル api/data/key.php を確認してください）。');
+        $json = openssl_decrypt(substr($bin, 28), 'aes-256-gcm', $key, OPENSSL_RAW_DATA, substr($bin, 0, 12), substr($bin, 12, 16));
+        if ($json === false) fail(500, '暗号化されたデータを読めません（鍵が違う可能性があります）。');
+        $raw = $json;
+    }
+    $data = json_decode($raw, true);
+    return is_array($data) ? $data : null;
+}
+
+/** まだ暗号化していない古いデータを暗号化する（鍵があるとき、1 回だけ） */
+function encrypt_existing(PDO $pdo): void
+{
+    if (data_key() === null) return;
+    $done = $pdo->prepare('SELECT next_id FROM eo_counters WHERE coll = ?');
+    $done->execute(['__encrypted']);
+    if ($done->fetchColumn() !== false) return;
+    $pdo->beginTransaction();
+    try {
+        $rows = $pdo->query("SELECT coll, id, data FROM eo_docs WHERE data NOT LIKE 'enc1:%'")->fetchAll();
+        $up = $pdo->prepare('UPDATE eo_docs SET data = ? WHERE coll = ? AND id = ?');
+        foreach ($rows as $r) {
+            $d = json_decode($r['data'], true);
+            if (is_array($d)) $up->execute([encode_data($d), $r['coll'], $r['id']]);
+        }
+        $pdo->prepare((is_mysql($pdo) ? 'INSERT IGNORE' : 'INSERT OR IGNORE') . ' INTO eo_counters (coll, next_id) VALUES (?, ?)')->execute(['__encrypted', 1]);
+        $pdo->commit();
+    } catch (Throwable $e) {
+        if ($pdo->inTransaction()) $pdo->rollBack();
+        throw $e;
+    }
 }

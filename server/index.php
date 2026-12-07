@@ -9,6 +9,7 @@ declare(strict_types=1);
 
 // ---- どんなエラーでも JSON で原因を返す（画面に「サーバーの応答が正しくありません」とだけ出るのを防ぐ） ----
 ini_set('display_errors', '0');
+header_remove('X-Powered-By');
 error_reporting(E_ALL);
 ob_start();
 
@@ -53,6 +54,10 @@ if (($_GET['action'] ?? '') === 'check') {
     unset($check['php']);
     json_out($check);
 }
+
+// 接続元の制限（config.php の 'allowed_ips' に IP を書くと、その場所からだけ使える。書かなければ制限なし）
+$allowedIps = (array)(config()['allowed_ips'] ?? []);
+if ($allowedIps && !in_array(client_ip(), $allowedIps, true)) fail(403, 'この場所（ネットワーク）からは使えません。');
 
 start_session();
 $action = $_GET['action'] ?? '';
@@ -113,7 +118,7 @@ switch ($action) {
         $stmt->execute($args);
         $docs = [];
         foreach ($stmt as $row) {
-            $docs[] = ['id' => $row['id'], 'data' => json_decode($row['data'], true), 'updated_at' => $row['updated_at']];
+            $docs[] = ['id' => $row['id'], 'data' => decode_data($row['data']), 'updated_at' => $row['updated_at']];
         }
         json_out(['docs' => $docs]);
     }
@@ -125,7 +130,7 @@ switch ($action) {
         $stmt = db()->prepare('SELECT data, updated_at FROM eo_docs WHERE coll = ? AND id = ?');
         $stmt->execute([$coll, $id]);
         $row = $stmt->fetch();
-        json_out(['doc' => $row ? ['id' => $id, 'data' => json_decode($row['data'], true), 'updated_at' => $row['updated_at']] : null]);
+        json_out(['doc' => $row ? ['id' => $id, 'data' => decode_data($row['data']), 'updated_at' => $row['updated_at']] : null]);
     }
 
     case 'batch': {
@@ -164,7 +169,7 @@ switch ($action) {
                 $sel = $pdo->prepare('SELECT data, updated_at FROM eo_docs WHERE coll = ? AND id = ?' . (is_mysql($pdo) ? ' FOR UPDATE' : ''));
                 $sel->execute([$coll, $id]);
                 $row = $sel->fetch();
-                $old = $row ? (json_decode($row['data'], true) ?: []) : null;
+                $old = $row ? (decode_data($row['data']) ?: []) : null;
                 if ($coll === 'staff') {
                     // 担当者番号は画面から送られてこなくても消さない（無ければあとで振る）。"new" は作り直し（カードをなくしたとき）
                     if (($data['code'] ?? '') === 'new') unset($data['code']);
@@ -248,7 +253,7 @@ switch ($action) {
         $stmt = db()->prepare("SELECT id, data FROM eo_docs WHERE coll = 'audit' AND id >= ? AND id < ? ORDER BY id DESC LIMIT 2000");
         $stmt->execute([substr($from, 0, 8), substr($to, 0, 8) . '99']);
         $out = [];
-        foreach ($stmt as $row) $out[] = ['id' => $row['id']] + (json_decode($row['data'], true) ?: []);
+        foreach ($stmt as $row) $out[] = ['id' => $row['id']] + (decode_data($row['data']) ?: []);
         json_out(['entries' => $out]);
     }
 

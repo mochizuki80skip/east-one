@@ -46,7 +46,7 @@ function geocode_address(string $address): ?array
     $stmt = $pdo->prepare('SELECT data FROM eo_docs WHERE coll = ? AND id = ?');
     $stmt->execute(['geocode', $id]);
     if ($row = $stmt->fetch()) {
-        $cached = json_decode($row['data'], true);
+        $cached = decode_data($row['data']);
         return is_array($cached) && isset($cached['lat']) ? $cached : null;
     }
     $base = (string)(config()['geocode_url'] ?? GEOCODE_DEFAULT_URL);

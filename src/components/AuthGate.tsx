@@ -96,6 +96,12 @@ function ServerCheckView({ check }: { check: ServerCheck | string }) {
     ["PHP のバージョン", check.php_ok, check.php_ok ? "使えます" : "古い版です（8.2 以上にしてください）"],
     ["api/config.php", check.config && !check.config_error, check.config_error ?? (check.config ? "あります" : "ありません（作成してください）")],
     ["ログインのパスワード", check.password_set, check.password_set ? "設定済み" : "config.php で設定してください"],
+    [
+      "パスワードの強さ",
+      !!check.password_strong,
+      check.password_strong ? "十分です" : "弱いです（12 文字以上で、英字・数字・記号を混ぜてください）",
+    ],
+    ["データの暗号化", check.encryption === "有効", check.encryption ?? "確認できません"],
     ["データベース", check.database === "接続できます", check.database],
     ["ログイン情報の保存", check.session, check.session ? "使えます" : "使えません（サーバーの設定を確認）"],
     ["AI 用ライブラリ（vendor）", check.ai_library, check.ai_library ? "あります" : "ありません（無くても動きます）"],

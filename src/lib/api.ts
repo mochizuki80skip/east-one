@@ -85,6 +85,10 @@ export type ServerCheck = {
   config: boolean;
   config_error?: string;
   password_set: boolean;
+  /** パスワードが 12 文字以上で、数字だけ・英字だけではない */
+  password_strong?: boolean;
+  /** データの暗号化の状態 */
+  encryption?: string;
   database: string;
   ai_library: boolean;
   ai_key: boolean;
