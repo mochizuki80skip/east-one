@@ -1,6 +1,7 @@
 "use client";
 
 import { hideName } from "@/lib/privacy";
+import { getOperator } from "@/lib/operator";
 import Link from "next/link";
 import { useEffect, useMemo, useRef, useState, useTransition } from "react";
 import {
@@ -241,7 +242,7 @@ export default function DailyEditor({ initial, scheduled, planContext, slots, st
           then?.(false);
           return;
         }
-        setD((p) => ({ ...p, saved: true, rev: r.rev, updated_at: new Date().toISOString() }));
+        setD((p) => ({ ...p, saved: true, rev: r.rev, updated_at: new Date().toISOString(), saved_by: getOperator()?.name ?? "" }));
         setBaseShifts(d.shifts);
         setDirty(false);
         setConflict(null);
@@ -344,7 +345,12 @@ export default function DailyEditor({ initial, scheduled, planContext, slots, st
           {dirty && !pending && <span className="ml-2 text-amber-700">未保存の変更があります</span>}
           {!d.saved && !dirty && <span className="ml-2 text-slate-500">（未保存の日です。出席予定は曜日別利用者枠から作っています）</span>}
         </span>
-        {d.updated_at && <span className="ml-auto text-xs text-slate-400">最終保存 {hm(d.updated_at)}</span>}
+        {d.updated_at && (
+          <span className="ml-auto text-xs text-slate-500">
+            最終保存 {hm(d.updated_at)}
+            {d.saved_by && `（${d.saved_by}さん）`}
+          </span>
+        )}
       </div>
       {newer && !conflict && (
         <div data-newer className="no-print flex flex-wrap items-center gap-2 rounded border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-900">

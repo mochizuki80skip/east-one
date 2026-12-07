@@ -1,5 +1,6 @@
 "use client";
 
+import { getOperator } from "@/lib/operator";
 import { useEffect, useRef, useState, useTransition } from "react";
 import type { DailyNote } from "@/lib/data";
 import { getMonthlyReport, saveMonthlyReport } from "@/lib/data";
@@ -19,12 +20,13 @@ type Props = {
   /** 画面を開いたときの版と最終保存日時 */
   initialRev: number;
   initialUpdatedAt: string;
+  initialSavedBy?: string;
   hasApiKey: boolean;
 };
 
 const hm = (s: string) => (s ? s.slice(5, 16).replace("-", "/") : "");
 
-export default function MonthlyEditor({ clientId, clientName, careLevel, ym, notes, initialKeywords, initialBody, initialRev, initialUpdatedAt, hasApiKey }: Props) {
+export default function MonthlyEditor({ clientId, clientName, careLevel, ym, notes, initialKeywords, initialBody, initialRev, initialUpdatedAt, initialSavedBy = "", hasApiKey }: Props) {
   const [keywords, setKeywords] = useState(initialKeywords);
   const [body, setBody] = useState(initialBody);
   const [pending, start] = useTransition();
@@ -33,6 +35,7 @@ export default function MonthlyEditor({ clientId, clientName, careLevel, ym, not
   /** この画面が持っている版（保存のたびに 1 増える） */
   const [rev, setRev] = useState(initialRev);
   const [savedAt, setSavedAt] = useState(initialUpdatedAt);
+  const [savedBy, setSavedBy] = useState(initialSavedBy);
   /** 別のパソコン・端末で先に保存された内容（保存しようとして分かったとき） */
   const [conflict, setConflict] = useState<MonthlyReport | null>(null);
   /** 画面に戻ってきたときに分かった、別の端末での更新（まだ保存していないとき） */
@@ -47,6 +50,7 @@ export default function MonthlyEditor({ clientId, clientName, careLevel, ym, not
     setBody(r?.body ?? "");
     setRev(r?.rev ?? 0);
     setSavedAt(r?.updated_at ?? "");
+    setSavedBy(r?.saved_by ?? "");
     setDirty(false);
     setConflict(null);
     setNewer(null);
@@ -102,7 +106,8 @@ export default function MonthlyEditor({ clientId, clientName, careLevel, ym, not
       try {
         const next = await saveMonthlyReport(clientId, ym, keywords, body, baseRev);
         setRev(next);
-        setSavedAt(new Date().toISOString().slice(0, 19).replace("T", " "));
+        setSavedAt(new Date().toLocaleString("sv-SE").slice(0, 19));
+        setSavedBy(getOperator()?.name ?? "");
         setDirty(false);
         setConflict(null);
         setNewer(null);
@@ -210,7 +215,7 @@ export default function MonthlyEditor({ clientId, clientName, careLevel, ym, not
             {pending ? "処理中…" : msg}
             {dirty && !pending && <span className="ml-2 text-amber-700">未保存</span>}
           </span>
-          {savedAt && <span className="ml-auto text-xs text-slate-400">最終保存 {hm(savedAt)}</span>}
+          {savedAt && <span className="ml-auto text-xs text-slate-400">最終保存 {hm(savedAt)}{savedBy && `（${savedBy}さん）`}</span>}
         </div>
         {newer && !conflict && (
           <div data-newer className="mt-3 flex flex-wrap items-center gap-2 rounded border border-amber-300 bg-amber-50 p-2 text-sm text-amber-900">

@@ -1,13 +1,13 @@
 /**
  * いま操作している担当者（レジの「担当者のバーコードを読んでから打つ」と同じ考え方）。
  *  - 保存・書き出しのときにサーバーへ担当者番号を送り、誰の操作かを履歴に残す
- *  - 担当者が決まっていない・時間が切れたときは、画面に担当者の読み取りを出す
- *  - 最後の操作から OPERATOR_MINUTES 分たつと、担当者は外れる（次の操作でまた読み取る）
+ *  - 作業を始める前（担当者が決まっていない・外れたとき）に、画面で担当者を選んでもらう
+ *  - 画面の操作（クリック・キー入力）が OPERATOR_MINUTES 分無いと、担当者は外れる
  * 担当者はタブごと（sessionStorage）に覚える。保存できない環境では、画面を開いている間だけ。
  */
 export type Operator = { code: string; id: number; name: string; until: number };
 
-export const OPERATOR_MINUTES = 10;
+export const OPERATOR_MINUTES = 15;
 const KEY = "eo-operator";
 
 function load(): Operator | null {

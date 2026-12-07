@@ -414,7 +414,7 @@ function audit_target(PDO $pdo, string $coll, string $id, ?array $data): string
 /** 変わった項目（いちばん上の階層の名前だけ。中身は残さない） */
 function audit_changed_keys(?array $old, ?array $new): array
 {
-    $skip = ['_rev', 'updated_at', 'id'];
+    $skip = ['_rev', '_by', '_by_id', '_at', 'updated_at', 'id'];
     $keys = array_unique(array_merge(array_keys($old ?? []), array_keys($new ?? [])));
     $out = [];
     foreach ($keys as $k) {

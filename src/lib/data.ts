@@ -598,10 +598,20 @@ const isConflict = (e: unknown, c?: string) => e instanceof ApiError && e.status
 export const cellMapOf = (cells: Cell[]): CellMap => Object.fromEntries(cells.filter((c) => c.code).map((c) => [`${c.staff_id}|${c.date}`, c.code]));
 
 /** シフト表（その店舗・その月）と、その月の希望休を、版つきで読む */
-export async function getShiftMonth(storeId: number, staffIds: number[], ym: string): Promise<{ cells: Cell[]; requests: Cell[]; rev: number }> {
+export async function getShiftMonth(
+  storeId: number,
+  staffIds: number[],
+  ym: string,
+): Promise<{ cells: Cell[]; requests: Cell[]; rev: number; savedAt: string; savedBy: string }> {
   const ids = new Set(staffIds);
   const [s, r] = await Promise.all([getWithRev<CellsDoc>("shifts", `${storeId}:${ym}`), getWithRev<CellsDoc>("shift_requests", ym)]);
-  return { cells: toCells(s.data?.cells ?? {}), requests: toCells(r.data?.cells ?? {}).filter((c) => ids.has(c.staff_id)), rev: s.rev };
+  return {
+    cells: toCells(s.data?.cells ?? {}),
+    requests: toCells(r.data?.cells ?? {}).filter((c) => ids.has(c.staff_id)),
+    rev: s.rev,
+    savedAt: s.updated_at,
+    savedBy: byOf(s.data),
+  };
 }
 /** シフト表の版だけを読む（別の端末で保存されたかを確かめる） */
 export async function getShiftRev(storeId: number, ym: string): Promise<number> {
@@ -671,6 +681,7 @@ export async function getDaily(storeId: number, date: string): Promise<DailyDeta
       tasks: d.tasks ?? [],
       rev: revOf(d),
       updated_at: dailyDoc.updated_at,
+      saved_by: byOf(d),
     };
   }
   // 未保存の日: 曜日別利用者枠から出席予定を作る
@@ -798,7 +809,7 @@ export async function monthAttendanceStats(storeId: number, ym: string): Promise
 
 export async function getMonthlyReport(clientId: number, ym: string): Promise<MonthlyReport | undefined> {
   const d = await api.get<Omit<MonthlyReport, "id" | "client_id" | "ym">>("monthly", `${clientId}:${ym}`);
-  return d ? { id: 0, client_id: clientId, ym, ...d.data, updated_at: d.updated_at, rev: revOf(d.data) } : undefined;
+  return d ? { id: 0, client_id: clientId, ym, ...d.data, updated_at: d.updated_at, rev: revOf(d.data), saved_by: byOf(d.data) } : undefined;
 }
 export async function listMonthlyReports(ym: string): Promise<MonthlyReport[]> {
   return (await api.list<Omit<MonthlyReport, "id" | "client_id" | "ym">>("monthly", { suffix: `:${ym}` })).map((d) => ({
@@ -808,6 +819,7 @@ export async function listMonthlyReports(ym: string): Promise<MonthlyReport[]> {
     ...d.data,
     updated_at: d.updated_at,
     rev: revOf(d.data),
+    saved_by: byOf(d.data),
   }));
 }
 /**
@@ -820,6 +832,8 @@ export async function saveMonthlyReport(clientId: number, ym: string, keywords: 
   return r?.rev ?? rev + 1;
 }
 const revOf = (data: unknown) => Number((data as { _rev?: number } | null)?._rev ?? 0);
+/** 最後に保存した担当者（サーバーが保存のときに付ける） */
+const byOf = (data: unknown) => String((data as { _by?: string } | null)?._by ?? "");
 
 export async function counts() {
   const [stores, staff, clients] = await Promise.all([api.list("stores"), api.list("staff"), api.list("clients")]);

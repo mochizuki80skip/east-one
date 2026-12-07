@@ -17,7 +17,7 @@ export default function ShiftView() {
     const [store, staff] = await Promise.all([getStore(sid), listStaff({ storeId: sid, activeOnly: true })]);
     const ids = staff.map((s) => s.id);
     const [month, busy] = await Promise.all([getShiftMonth(sid, ids, ym), getBusyElsewhere(sid, ids, ym)]);
-    return { store, staff, cells: month.cells, requests: month.requests, rev: month.rev, busy };
+    return { store, staff, cells: month.cells, requests: month.requests, rev: month.rev, savedAt: month.savedAt, savedBy: month.savedBy, busy };
   }, [sid, ym]);
   if (!data) return <Loading error={error} />;
   const { store, staff } = data;
@@ -74,6 +74,8 @@ export default function ShiftView() {
           initialCells={data.cells}
           initialRequests={data.requests}
           initialRev={data.rev}
+          initialSavedAt={data.savedAt}
+          initialSavedBy={data.savedBy}
           busy={[...data.busy]}
         />
       )}

@@ -188,6 +188,10 @@ switch ($action) {
                     $data['_rev'] = $rev;
                 }
                 $changed = audit_changed_keys($old, $data);
+                // 最後に保存した担当者（画面の「最終保存 〇〇さん」に使う）
+                $data['_by'] = (string)($operator['name'] ?? '');
+                $data['_by_id'] = $operator['id'] ?? null;
+                $data['_at'] = now();
                 put_doc($pdo, $coll, $id, $data);
                 if ($old === null || $changed) {
                     $logItems[] = ['op' => $old === null ? '追加' : '変更', 'target' => audit_target($pdo, $coll, $id, $data), 'fields' => $changed];

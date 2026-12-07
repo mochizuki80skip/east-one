@@ -3,17 +3,23 @@
 import { useEffect, useRef, useState } from "react";
 import { api } from "@/lib/api";
 import { listStaff } from "@/lib/data";
-import { answerOperator, getOperator, normalizeCode, OPERATOR_MINUTES, setOperator } from "@/lib/operator";
+import { answerOperator, clearOperator, getOperator, normalizeCode, onOperatorChange, OPERATOR_MINUTES, setOperator, touchOperator } from "@/lib/operator";
 import type { Staff } from "@/lib/types";
 import { btnPrimary, btnSecondary, input } from "./ui";
 
 /**
- * 担当者の確認画面。保存・書き出しのときに担当者が決まっていなければ出る。
+ * 担当者の確認画面。
+ *  - 作業を始める前（ログインした直後・担当者が外れたとき）に出る。選ぶまで画面は使えない
+ *    （スタッフが 1 人も登録されていない使い始めと、印刷用の画面では出さない）
+ *  - 保存・書き出しのときに担当者が決まっていなければ、そこでも出る
  *  - 自分の名前を押して選ぶ（ふだんはこちら）
  *  - 担当者番号を入力する（担当者カード・バーコードリーダーがある場合）
  */
 export default function OperatorPrompt() {
   const [open, setOpen] = useState(false);
+  /** 作業を始める前の確認（選ぶまで閉じられない） */
+  const [required, setRequired] = useState(false);
+  const openRef = useRef(false);
   const [reason, setReason] = useState("");
   const [staff, setStaff] = useState<Staff[] | null>(null);
   const [onlyStore, setOnlyStore] = useState(0);
@@ -24,21 +30,61 @@ export default function OperatorPrompt() {
   const searchRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
-    const onAsk = (e: Event) => {
-      setReason((e as CustomEvent<string>).detail || "");
+    const show = (message: string, mustChoose: boolean, list?: Staff[]) => {
+      setReason(message);
       setCode("");
       setSearch("");
       setError("");
       // 店舗の画面から開いたときは、その店舗のスタッフを先に出す
       const sid = Number(new URLSearchParams(window.location.search).get("store")) || 0;
       setOnlyStore(sid);
+      setRequired(mustChoose);
+      openRef.current = true;
       setOpen(true);
-      listStaff({ activeOnly: true })
-        .then(setStaff)
-        .catch((err: Error) => setError(err.message));
+      if (list) setStaff(list);
+      else
+        listStaff({ activeOnly: true })
+          .then(setStaff)
+          .catch((err: Error) => setError(err.message));
     };
+    const onAsk = (e: Event) => show((e as CustomEvent<string>).detail || "", false);
+    // 担当者が決まっていなければ、作業の前に選んでもらう
+    let checking = false;
+    const ensure = async () => {
+      if (checking || openRef.current || getOperator() || /\/print\/?$|\/print\//.test(window.location.pathname)) return;
+      checking = true;
+      try {
+        const list = await listStaff({ activeOnly: true });
+        if (list.length > 0 && !getOperator() && !openRef.current) show("作業を始める前に、担当者（自分の名前）を選んでください。", true, list);
+      } catch {
+        // ログイン前などで読めないときは、次の確認で
+      } finally {
+        checking = false;
+      }
+    };
+    // 画面を操作している間は担当者を続ける（最後の操作から数える）
+    let lastTouch = 0;
+    const active = () => {
+      if (Date.now() - lastTouch < 30_000) return;
+      lastTouch = Date.now();
+      touchOperator();
+    };
+    const off = onOperatorChange((op) => {
+      if (!op) ensure();
+    });
     window.addEventListener("eo-operator-ask", onAsk);
-    return () => window.removeEventListener("eo-operator-ask", onAsk);
+    window.addEventListener("pointerdown", active, { passive: true });
+    window.addEventListener("keydown", active, { passive: true });
+    const t = window.setInterval(ensure, 20_000);
+    const first = window.setTimeout(ensure, 0);
+    return () => {
+      off();
+      window.removeEventListener("eo-operator-ask", onAsk);
+      window.removeEventListener("pointerdown", active);
+      window.removeEventListener("keydown", active);
+      window.clearInterval(t);
+      window.clearTimeout(first);
+    };
   }, []);
   useEffect(() => {
     if (open) setTimeout(() => searchRef.current?.focus(), 0);
@@ -46,6 +92,7 @@ export default function OperatorPrompt() {
 
   if (!open) return null;
   const close = (ok: boolean) => {
+    openRef.current = false;
     setOpen(false);
     if (!ok) answerOperator(null);
   };
@@ -81,7 +128,7 @@ export default function OperatorPrompt() {
     <div className="no-print fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4" role="dialog" aria-modal="true" aria-label="担当者の確認">
       <div className="flex max-h-[90vh] w-full max-w-2xl flex-col gap-3 rounded-xl bg-white p-5 shadow-xl">
         <div>
-          <h2 className="text-lg font-bold text-brand-900">🪪 担当者の確認</h2>
+          <h2 className="text-lg font-bold text-brand-900">{required ? "🪪 作業を始める前に、担当者を選んでください" : "🪪 担当者の確認"}</h2>
           <p className="text-sm text-slate-700">
             <b>自分の名前を押してください。</b>誰が操作したかを記録します（ほかの人の名前は選ばないでください）。
           </p>
@@ -143,10 +190,27 @@ export default function OperatorPrompt() {
         </details>
         {error && <p className="text-sm text-red-700">{error}</p>}
         <div className="flex items-center justify-between gap-2">
-          <p className="text-xs text-slate-500">選んだ担当者は、最後の操作から {OPERATOR_MINUTES} 分間続きます。交代するときは画面上の「交代」を押してください。</p>
-          <button type="button" onClick={() => close(false)} className={btnSecondary}>
-            やめる
-          </button>
+          <p className="text-xs text-slate-500">
+            選んだ担当者は、画面を操作している間続きます（{OPERATOR_MINUTES} 分間操作が無いと外れます）。交代するときは画面上の「交代」を押してください。
+          </p>
+          {required ? (
+            <button
+              type="button"
+              onClick={async () => {
+                close(false);
+                clearOperator();
+                await api.logout().catch(() => {});
+                window.dispatchEvent(new Event("eo-auth-required"));
+              }}
+              className={btnSecondary}
+            >
+              ログアウト
+            </button>
+          ) : (
+            <button type="button" onClick={() => close(false)} className={btnSecondary}>
+              やめる
+            </button>
+          )}
         </div>
       </div>
     </div>

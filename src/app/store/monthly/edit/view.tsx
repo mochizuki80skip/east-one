@@ -61,6 +61,7 @@ export default function MonthlyEditView() {
         initialBody={report?.body ?? ""}
         initialRev={report?.rev ?? 0}
         initialUpdatedAt={report?.updated_at ?? ""}
+        initialSavedBy={report?.saved_by ?? ""}
         hasApiKey={ai}
       />
     </div>

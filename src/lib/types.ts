@@ -162,6 +162,8 @@ export type DailyDetail = {
   /** 保存の版（別の端末で保存されたかを見分ける）と最終保存日時 */
   rev?: number;
   updated_at?: string;
+  /** 最後に保存した担当者 */
+  saved_by?: string;
 };
 
 export type MonthlyReport = {
@@ -173,4 +175,6 @@ export type MonthlyReport = {
   updated_at: string;
   /** 版（保存のたびに 1 増える）。別の端末での保存を見分けるのに使う */
   rev: number;
+  /** 最後に保存した担当者 */
+  saved_by?: string;
 };

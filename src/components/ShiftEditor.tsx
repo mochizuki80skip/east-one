@@ -4,6 +4,7 @@ import { useEffect, useMemo, useRef, useState, useTransition } from "react";
 import { isTimeRange, REQUEST_CODES, SHIFT_CODES, shiftLabel, shiftWeight, shiftWorks, WEEKDAYS } from "@/lib/constants";
 import { autoShift, checkShift, SOFT_REQUEST, type ShiftRules } from "@/lib/shift-auto";
 import { api } from "@/lib/api";
+import { getOperator } from "@/lib/operator";
 import { cellMapOf, getShiftMonth, getShiftRev, saveShiftMonth, type Cell } from "@/lib/data";
 import type { CellConflict } from "@/lib/merge";
 import { btnGreen, btnPrimary, btnSecondary } from "./ui";
@@ -33,6 +34,9 @@ type Props = {
   initialRequests: Cell[];
   /** シフト表の版（別の端末で保存されたかを見分ける） */
   initialRev: number;
+  /** 最後に保存した日時・担当者 */
+  initialSavedAt?: string;
+  initialSavedBy?: string;
   busy: string[];
 };
 
@@ -69,7 +73,8 @@ function codeStyle(code: string): string {
 
 const CONTRACT_SHORT: Record<string, string> = { 正社員: "正", 時短社員: "時短", パート: "パ" };
 
-export default function ShiftEditor({ storeId, ym, dates, staff, rules, initialCells, initialRequests, initialRev, busy }: Props) {
+export default function ShiftEditor({ storeId, ym, dates, staff, rules, initialCells, initialRequests, initialRev, initialSavedAt = "", initialSavedBy = "", busy }: Props) {
+  const [lastSaved, setLastSaved] = useState({ at: initialSavedAt.slice(5, 16).replace("-", "/"), by: initialSavedBy });
   const [cells, setCells] = useState<Record<string, string>>(() => toMap(initialCells));
   const [requests, setRequests] = useState<Record<string, string>>(() => toMap(initialRequests));
   /** 画面を開いた（前回保存した）ときの内容と版。保存のとき、この画面で変えたマスだけを最新に重ねる */
@@ -155,6 +160,7 @@ export default function ShiftEditor({ storeId, ym, dates, staff, rules, initialC
           return;
         }
         applySaved(r.cells, r.requests, r.rev);
+        setLastSaved({ at: new Date().toLocaleString("ja-JP", { month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit" }), by: getOperator()?.name ?? "" });
         setMsg(
           `保存しました（${new Date().toLocaleTimeString("ja-JP")}）` +
             (r.fromOthers ? `。別のパソコン・端末で直された ${r.fromOthers} マスも合わせて表示しています` : ""),
@@ -177,6 +183,7 @@ export default function ShiftEditor({ storeId, ym, dates, staff, rules, initialC
       if (state.current.dirty) return setNewer(true);
       const m = await getShiftMonth(storeId, staff.map((s) => s.id), ym);
       applySaved(cellMapOf(m.cells), cellMapOf(m.requests), m.rev);
+      setLastSaved({ at: m.savedAt.slice(5, 16).replace("-", "/"), by: m.savedBy });
       setMsg("別のパソコン・端末で保存されたシフトを読み込みました。");
     };
     window.addEventListener("focus", check);
@@ -249,6 +256,12 @@ export default function ShiftEditor({ storeId, ym, dates, staff, rules, initialC
           {pending ? "処理中…" : msg}
           {dirty && !pending && <span className="ml-2 text-amber-700">未保存の変更があります</span>}
         </span>
+        {lastSaved.at && (
+          <span className="ml-auto text-xs text-slate-500">
+            最終保存 {lastSaved.at}
+            {lastSaved.by && `（${lastSaved.by}さん）`}
+          </span>
+        )}
       </div>
 
       {newer && !conflicts && (
