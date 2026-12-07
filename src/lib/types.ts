@@ -143,6 +143,12 @@ export type DailyRun = {
 export type DailyTraining = { session: Session; client_id: number; slot_time: string; staff_id: number | null };
 
 export type DailyDuty = { session: Session; duty: Duty; staff_id: number | null };
+/**
+ * 整体の時間帯ごとのメモ（紙のスケジュールの「フリー」「業務」欄）。
+ * free = その時間に手が空いている人、work = その時間に業務をする人（work_note に業務の内容）、
+ * note = その時間に行うこと（トイレ介助など）
+ */
+export type DailySlotNote = { session: Session; slot_time: string; free: number[]; work: number[]; work_note: string; note: string };
 export type DailyTask = { staff_id: number; task: string };
 
 export type DailyDetail = {
@@ -159,6 +165,8 @@ export type DailyDetail = {
   duties: DailyDuty[];
   /** スタッフごとの担当業務（空き時間の作業など） */
   tasks: DailyTask[];
+  /** 整体の時間帯ごとのフリー・業務・備考。古いデータには無い */
+  slot_notes?: DailySlotNote[];
   /** 保存の版（別の端末で保存されたかを見分ける）と最終保存日時 */
   rev?: number;
   updated_at?: string;

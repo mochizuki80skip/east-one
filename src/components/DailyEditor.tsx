@@ -20,7 +20,8 @@ import {
   type RunKind,
   type Session,
 } from "@/lib/constants";
-import type { DailyAttendance, DailyDetail, DailyRun } from "@/lib/types";
+import type { DailyAttendance, DailyDetail, DailyRun, DailySlotNote } from "@/lib/types";
+import { cycleStaff, fillFree, findSlotNote, putSlotNote } from "@/lib/slot-notes";
 import { syncAttendance } from "@/lib/attendance";
 import { noonRows, noonText } from "@/lib/noon";
 import { placeRider, sortRunByDistance } from "@/lib/dispatch";
@@ -314,6 +315,93 @@ export default function DailyEditor({ initial, scheduled, planContext, slots, st
   const copy = async (text: string, what: string) => {
     await navigator.clipboard.writeText(text);
     setMsg(`${what}をコピーしました。日報シートの該当日の行に貼り付けてください。`);
+  };
+
+  /** 整体の時間帯ごとのフリー・業務・備考（紙のスケジュールの右側の欄） */
+  const slotNotesEditor = (session: Session, list: DailyDetail["training"]) => {
+    const workingStaff = staff.filter((s) => works(s.id)[session]);
+    const order = [...slots[session], ...[...new Set(list.map((t) => t.slot_time))].filter((x) => x && !slots[session].includes(x))];
+    const setNote = (n: DailySlotNote) => update((p) => ({ ...p, slot_notes: putSlotNote(p.slot_notes, n) }));
+    return (
+      <div className="mt-3 rounded border border-slate-200 bg-slate-50 p-2" data-slot-notes={session}>
+        <div className="mb-1 flex flex-wrap items-center gap-2 text-sm">
+          <span className="font-semibold">時間ごとのフリー・業務・備考</span>
+          <button
+            type="button"
+            className={`${btnSecondary} no-print text-xs`}
+            onClick={() =>
+              update((p) => ({
+                ...p,
+                slot_notes: fillFree({
+                  list: p.slot_notes,
+                  session,
+                  slots: order,
+                  working: workingStaff.map((x) => x.id),
+                  busyAt: (slot) => p.training.filter((t) => t.session === session && t.slot_time === slot && t.staff_id != null).map((t) => t.staff_id!),
+                }),
+              }))
+            }
+          >
+            空いている人をフリーに入れる
+          </button>
+        </div>
+        <p className="no-print mb-2 text-xs text-slate-500">
+          名前を押すと「フリー（緑）→ 業務（青）→ なし」の順に切り替わります。灰色はその時間の整体の担当です。備考にはトイレ介助などその時間に行うことを入れます。
+        </p>
+        <div className="space-y-2">
+          {order.map((slot) => {
+            const n = findSlotNote(d.slot_notes, session, slot);
+            const busy = new Set(list.filter((t) => t.slot_time === slot && t.staff_id != null).map((t) => t.staff_id!));
+            return (
+              <div key={slot} data-slot={slot} className="rounded border border-slate-200 bg-white p-2 text-sm">
+                <div className="flex flex-wrap items-center gap-1">
+                  <span className="w-12 font-bold">{slot}</span>
+                  {workingStaff.map((s) => {
+                    const state = n.free.includes(s.id) ? "free" : n.work.includes(s.id) ? "work" : busy.has(s.id) ? "busy" : "";
+                    return (
+                      <button
+                        key={s.id}
+                        type="button"
+                        onClick={() => setNote(cycleStaff(n, s.id))}
+                        className={`rounded border px-1.5 py-0.5 text-xs ${
+                          state === "free"
+                            ? "border-emerald-500 bg-emerald-100 text-emerald-900"
+                            : state === "work"
+                              ? "border-sky-500 bg-sky-100 text-sky-900"
+                              : state === "busy"
+                                ? "border-slate-200 bg-slate-100 text-slate-400"
+                                : "border-slate-300 bg-white text-slate-700"
+                        }`}
+                        title={state === "busy" ? "この時間の整体の担当" : "押すと フリー → 業務 → なし"}
+                      >
+                        {state === "free" ? "フ " : state === "work" ? "業 " : ""}
+                        {s.name}
+                      </button>
+                    );
+                  })}
+                </div>
+                <div className="mt-1 grid gap-1 sm:grid-cols-2">
+                  <input
+                    value={n.work_note}
+                    onChange={(e) => setNote({ ...n, work_note: e.target.value })}
+                    placeholder="業務の内容（例: 整体研修、事務）"
+                    className={`${input} text-xs`}
+                    aria-label={`${slot} 業務の内容`}
+                  />
+                  <input
+                    value={n.note}
+                    onChange={(e) => setNote({ ...n, note: e.target.value })}
+                    placeholder="備考（例: トイレ介助）"
+                    className={`${input} text-xs`}
+                    aria-label={`${slot} 備考`}
+                  />
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      </div>
+    );
   };
 
   const staffSelect = (value: number | null, onChange: (v: number | null) => void, candidates: { id: number; name: string }[], extraClass = "") => (
@@ -754,6 +842,7 @@ export default function DailyEditor({ initial, scheduled, planContext, slots, st
                     })}
                   </tbody>
                 </table>
+                {slotNotesEditor(sess.key, list)}
               </div>
             );
           })}

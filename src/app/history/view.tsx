@@ -16,7 +16,7 @@ const FIELD_LABELS: Record<string, string> = {
   skills: "できること", patterns: "勤務時間", contract: "雇用区分", role: "資格・役職", employment: "勤務形態",
   days_per_week: "週の日数", available_weekdays: "勤務できる曜日", store_ids: "勤務できる店舗", code: "担当者番号",
   cells: "シフトのマス", attendance: "出欠", runs: "送迎", training: "時間割", duties: "体操の担当", tasks: "担当業務",
-  memo: "特記事項", keywords: "キーワード", body: "報告文", capacity: "乗車人数", wheelchair_seats: "車イス台数",
+  memo: "特記事項", slot_notes: "時間ごとのフリー・業務・備考", family_name: "苗字", given_name: "名前", keywords: "キーワード", body: "報告文", capacity: "乗車人数", wheelchair_seats: "車イス台数",
   driver_ids: "運転できる人", active: "使用中", office_id: "居宅", office: "居宅名", sort_order: "並び順", vehicle_id: "車両",
   morning_time: "時刻", noon_time: "時刻", noon_pick_time: "時刻", evening_time: "時刻", display_name: "書類の名称",
   contact_name: "お問い合わせ担当", capacity_am: "定員", capacity_pm: "定員", required_staff: "必要人数", min_nurse: "看護師の人数",

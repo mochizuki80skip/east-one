@@ -1,6 +1,7 @@
 "use client";
 
 import { hideName } from "@/lib/privacy";
+import { timetableRows } from "@/lib/slot-notes";
 import Link from "next/link";
 import { getDaily, getStore, listClients, listStaff, listVehicles } from "@/lib/data";
 import { formatDateJa } from "@/lib/date";
@@ -124,37 +125,57 @@ export default function DailyPrintView() {
     );
   };
 
+  /** 時間割（右側）。時間枠ごとに「フリー・業務・備考」の欄をまとめて載せる */
   const timetable = (session: Session) => {
-    const idx = (t: string) => {
-      const i = slots[session].indexOf(t);
-      return i < 0 ? 999 : i;
-    };
-    const list = d.training.filter((t) => t.session === session).sort((a, b) => idx(a.slot_time) - idx(b.slot_time));
-    const rows = Math.max(TIMETABLE_ROWS, list.length);
+    const list = d.training.filter((t) => t.session === session);
+    const rows = timetableRows(list, slots[session], d.slot_notes ?? [], session, TIMETABLE_ROWS);
+    const names = (ids: number[]) => ids.map(sn).filter(Boolean).join("・");
+    let no = 0;
     return (
       <div>
         <div className="text-[11px] font-bold">
           {session === "am" ? "午前" : "午後"} 整体・個別機能訓練 <span className="text-[9px] font-normal">（{list.length}名）</span>
         </div>
-        <table className="w-full border-collapse text-[10px]">
+        <table className="w-full table-fixed border-collapse text-[9.5px] leading-tight">
           <thead>
             <tr>
-              <th className={`${head} w-[6mm]`}>No</th>
-              <th className={`${head} w-[11mm]`}>時刻</th>
-              <th className={head}>利用者</th>
-              <th className={`${head} w-[15mm]`}>担当</th>
+              <th className={`${head} w-[5mm]`}>No</th>
+              <th className={`${head} w-[10mm]`}>時刻</th>
+              <th className={`${head} w-[22mm]`}>利用者</th>
+              <th className={`${head} w-[12mm]`}>担当</th>
+              <th className={head}>フリー・業務・備考</th>
             </tr>
           </thead>
           <tbody>
-            {Array.from({ length: rows }).map((_, i) => {
-              const t = list[i];
-              const newSlot = t && (i === 0 || list[i - 1].slot_time !== t.slot_time);
+            {rows.map((r, i) => {
+              if (r.entry) no++;
+              const n = r.note;
               return (
-                <tr key={i} className="h-[6.2mm]" style={newSlot && i > 0 ? { borderTop: "2px solid black" } : undefined}>
-                  <td className={`${cell} text-center text-[8px] align-middle`}>{i + 1}</td>
-                  <td className={`${cell} text-center align-middle font-semibold`}>{t ? (newSlot ? t.slot_time || "未定" : "〃") : ""}</td>
-                  <td className={`${cell} align-middle`}>{t ? cn(t.client_id) : ""}</td>
-                  <td className={`${cell} align-middle`}>{t ? sn(t.staff_id) : ""}</td>
+                <tr key={i} className="h-[5.6mm]" style={r.first && i > 0 && r.slot ? { borderTop: "2px solid black" } : undefined}>
+                  <td className={`${cell} text-center text-[8px] align-middle`}>{r.entry ? no : ""}</td>
+                  <td className={`${cell} text-center align-middle font-semibold`}>{r.slot ? (r.first ? r.slot : "〃") : ""}</td>
+                  <td className={`${cell} align-middle`}>{r.entry ? cn(r.entry.client_id) : ""}</td>
+                  <td className={`${cell} align-middle`}>{r.entry ? sn(r.entry.staff_id) : ""}</td>
+                  {r.first && (
+                    <td rowSpan={r.span} className={`${cell} text-[8.5px]`}>
+                      {n && n.free.length > 0 && (
+                        <div>
+                          <b>フリー</b> {names(n.free)}
+                        </div>
+                      )}
+                      {n && (n.work.length > 0 || n.work_note.trim()) && (
+                        <div>
+                          <b>業務</b> {names(n.work)}
+                          {n.work_note.trim() && <>（{n.work_note.trim()}）</>}
+                        </div>
+                      )}
+                      {n && n.note.trim() && (
+                        <div>
+                          <b>備考</b> {n.note.trim()}
+                        </div>
+                      )}
+                    </td>
+                  )}
                 </tr>
               );
             })}
@@ -229,52 +250,52 @@ export default function DailyPrintView() {
           </div>
         </div>
 
-        {/* 下段 */}
-        <div className="grid flex-1 grid-cols-[92mm_1fr_60mm] gap-[2mm] border-t-2 border-black pt-[1.5mm]">
-          <div>
+        {/* 下段: 左に送迎と体操・担当業務、右に午前・午後の時間割（フリー・業務・備考つき） */}
+        <div className="grid flex-1 grid-cols-[88mm_1fr] gap-[2mm] border-t-2 border-black pt-[1.5mm]">
+          <div className="flex flex-col">
             {runTable("morning")}
             {noonTable()}
             {runTable("evening")}
+            <div className="mt-auto flex flex-col gap-[1.5mm] pt-[1mm]">
+              <table className="w-full border-collapse text-[9px] leading-tight">
+                <thead>
+                  <tr>
+                    <th className={`${head} w-[22mm]`}>体操の担当</th>
+                    {SESSIONS.map((s) => (
+                      <th key={s.key} className={head}>
+                        {s.label}
+                      </th>
+                    ))}
+                  </tr>
+                </thead>
+                <tbody>
+                  {DUTIES.map((duty) => (
+                    <tr key={duty}>
+                      <td className={`${cell} font-semibold`}>{duty}</td>
+                      {SESSIONS.map((s) => (
+                        <td key={s.key} className={cell}>
+                          {sn(d.duties.find((x) => x.session === s.key && x.duty === duty)?.staff_id)}
+                        </td>
+                      ))}
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+              <div>
+                <div className="text-[10px] font-bold">担当業務</div>
+                <div className="min-h-[14mm] border border-black p-[1mm] text-[9px] leading-tight">
+                  {tasks.map((t) => (
+                    <div key={t.staff_id}>
+                      <b>{sn(t.staff_id)}</b>：{t.task}
+                    </div>
+                  ))}
+                </div>
+              </div>
+            </div>
           </div>
           <div className="grid grid-cols-2 gap-[2mm]">
             {timetable("am")}
             {timetable("pm")}
-          </div>
-          <div className="flex flex-col gap-[2mm]">
-            <table className="w-full border-collapse text-[9px] leading-tight">
-              <thead>
-                <tr>
-                  <th className={head}>担当</th>
-                  {SESSIONS.map((s) => (
-                    <th key={s.key} className={head}>
-                      {s.label}
-                    </th>
-                  ))}
-                </tr>
-              </thead>
-              <tbody>
-                {DUTIES.map((duty) => (
-                  <tr key={duty}>
-                    <td className={`${cell} font-semibold`}>{duty}</td>
-                    {SESSIONS.map((s) => (
-                      <td key={s.key} className={cell}>
-                        {sn(d.duties.find((x) => x.session === s.key && x.duty === duty)?.staff_id)}
-                      </td>
-                    ))}
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-            <div className="flex-1">
-              <div className="text-[10px] font-bold">担当業務</div>
-              <div className="min-h-[15mm] border border-black p-[1mm] text-[9px] leading-tight">
-                {tasks.map((t) => (
-                  <div key={t.staff_id}>
-                    <b>{sn(t.staff_id)}</b>：{t.task}
-                  </div>
-                ))}
-              </div>
-            </div>
           </div>
         </div>
       </div>

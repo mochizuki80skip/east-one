@@ -35,7 +35,8 @@ export default function StaffNameConvert({ staff, onDone }: { staff: Staff[]; on
     setRows(
       todo.map((s) => {
         const p = splitFullName(s.name);
-        return { id: s.id, name: s.name, status: s.status, family: p.family, given: p.given, guessed: !p.ok };
+        // 空白が無い 4 文字以上の名前は、苗字と名前がつながっている可能性が高いので確認してもらう
+        return { id: s.id, name: s.name, status: s.status, family: p.family, given: p.given, guessed: !p.ok && [...p.family].length >= 4 };
       }),
     );
     setMsg("");
@@ -59,9 +60,9 @@ export default function StaffNameConvert({ staff, onDone }: { staff: Staff[]; on
       {open && (
         <>
           <p className="text-slate-700">
-            今の名前を空白のところで「苗字」「名前」に分けました。分け方がちがう人は直してください（空白が無い名前は苗字だけに入れています）。「新しい表示」を確かめてから保存してください。
+            今の名前を空白のところで「苗字」「名前」に分けました。分け方がちがう人は直してください（空白が無い名前は苗字の欄に入れています。苗字だけで登録している人はそのままで大丈夫です）。「新しい表示」を確かめてから保存してください。
           </p>
-          {unsure > 0 && <p className="font-semibold text-amber-800">⚠ 空白が無く、苗字と名前を分けられなかった人が {unsure}名 います（黄色の行）。名前の欄に名前を入れてください。</p>}
+          {unsure > 0 && <p className="font-semibold text-amber-800">⚠ 空白が無く、苗字と名前がつながっているかもしれない人が {unsure}名 います（黄色の行）。苗字と名前に分けて入れてください。</p>}
           <div className="overflow-x-auto">
             <table className="border bg-white">
               <thead>

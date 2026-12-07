@@ -451,7 +451,13 @@ function data_key(): ?string
         if ($raw === false || strlen($raw) !== 32) fail(500, '暗号化の鍵ファイル（api/data/key.php）が壊れています。バックアップから戻してください。');
         return $key = $raw;
     }
-    if (!function_exists('openssl_encrypt') || !is_dir(dirname($file)) || !is_writable(dirname($file))) return $key = null;
+    if (!function_exists('openssl_encrypt')) return $key = null;
+    $dir = dirname($file);
+    if (!is_dir($dir) && @mkdir($dir, 0700, true)) {
+        // フォルダを作ったときは、ブラウザから見られないようにする
+        @file_put_contents($dir . '/.htaccess', "Require all denied\n");
+    }
+    if (!is_dir($dir) || !is_writable($dir)) return $key = null;
     $raw = random_bytes(32);
     $php = "<?php\n// East-one 業務サポート データの暗号化の鍵。消したり書き換えたりするとデータが読めなくなります。必ずバックアップを取ってください。\nreturn '" . base64_encode($raw) . "';\n";
     if (@file_put_contents($file, $php, LOCK_EX) === false) return $key = null;

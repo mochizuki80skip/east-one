@@ -17,6 +17,7 @@ import type { AddressEntry } from "./address-book";
 import { hasPoint } from "./geo";
 import { normalizeName } from "./import";
 import { displayNames, fullNameOf } from "./staff-name";
+import { isEmptySlotNote } from "./slot-notes";
 import { driverGroupOf, type TransportHistory } from "./transport";
 import type { TrainingHistory } from "./timetable";
 import type {
@@ -679,6 +680,7 @@ export async function getDaily(storeId: number, date: string): Promise<DailyDeta
       training: (d.training ?? []).filter((t) => known.has(t.client_id)),
       duties: normalizeDuties(d.duties ?? []),
       tasks: d.tasks ?? [],
+      slot_notes: d.slot_notes ?? [],
       rev: revOf(d),
       updated_at: dailyDoc.updated_at,
       saved_by: byOf(d),
@@ -686,7 +688,7 @@ export async function getDaily(storeId: number, date: string): Promise<DailyDeta
   }
   // 未保存の日: 曜日別利用者枠から出席予定を作る
   const attendance = scheduledAttendance(clients, date);
-  return { store_id: storeId, date, memo: "", saved: false, shifts, attendance, runs: [], training: [], duties: [], tasks: [], rev: 0, updated_at: "" };
+  return { store_id: storeId, date, memo: "", saved: false, shifts, attendance, runs: [], training: [], duties: [], tasks: [], slot_notes: [], rev: 0, updated_at: "" };
 }
 
 export type DailySaveResult = { status: "saved"; rev: number } | { status: "conflict"; rev: number; updated_at: string | null };
@@ -707,6 +709,7 @@ export async function saveDaily(detail: DailyDetail, baseShifts: { staff_id: num
     training: detail.training,
     duties: detail.duties,
     tasks: detail.tasks.filter((t) => t.task.trim()),
+    slot_notes: (detail.slot_notes ?? []).filter((n) => !isEmptySlotNote(n)),
     updated_at: new Date().toISOString(),
   };
   for (let attempt = 0; attempt < 5; attempt++) {
