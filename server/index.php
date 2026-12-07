@@ -257,6 +257,39 @@ switch ($action) {
         json_out(['entries' => $out]);
     }
 
+    case 'clear_addresses': {
+        // 住所録を消す（全店舗の利用者の住所・位置と、住所から位置を調べたときの控え）
+        if ($method !== 'POST') fail(405, 'POST で送信してください。');
+        require_login();
+        require_ajax();
+        $pdo = db();
+        $operator = require_operator($pdo);
+        $pdo->beginTransaction();
+        try {
+            $cleared = 0;
+            $rows = $pdo->query("SELECT id, data FROM eo_docs WHERE coll = 'clients'" . (is_mysql($pdo) ? ' FOR UPDATE' : ''))->fetchAll();
+            foreach ($rows as $row) {
+                $c = decode_data($row['data']) ?: [];
+                if (($c['address'] ?? '') === '' && ($c['geo_address'] ?? '') === '' && ($c['lat'] ?? null) === null && ($c['lng'] ?? null) === null) continue;
+                $c['address'] = '';
+                $c['geo_address'] = '';
+                $c['lat'] = null;
+                $c['lng'] = null;
+                put_doc($pdo, 'clients', (string)$row['id'], $c);
+                $cleared++;
+            }
+            $del = $pdo->prepare("DELETE FROM eo_docs WHERE coll = 'geocode'");
+            $del->execute();
+            $cache = $del->rowCount();
+            audit_write($pdo, $operator, '住所録を削除', [['op' => '削除', 'target' => "利用者の住所 {$cleared}名"]], ['位置の控え' => "{$cache}件"]);
+            $pdo->commit();
+        } catch (Throwable $e) {
+            if ($pdo->inTransaction()) $pdo->rollBack();
+            throw $e;
+        }
+        json_out(['clients' => $cleared, 'cache' => $cache]);
+    }
+
     case 'generate': {
         if ($method !== 'POST') fail(405, 'POST で送信してください。');
         require_login();

@@ -62,11 +62,13 @@ export default function ShiftView() {
             contract: s.contract ?? "",
             patterns: splitList(s.patterns),
             workCode: splitList(s.patterns)[0],
+            canDrive: splitList(s.skills).includes("運転") && ![s.role, s.note].some((t) => (t ?? "").includes("送迎不可")),
           }))}
           rules={{
             required: store.required_staff,
             minNurse: store.min_nurse,
             minTrainer: store.min_trainer,
+            minDrivers: store.min_drivers ?? 0,
             closedWeekdays: splitList(store.closed_weekdays).map(Number),
           }}
           initialCells={data.cells}

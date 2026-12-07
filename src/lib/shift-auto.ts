@@ -22,12 +22,16 @@ export type ShiftStaff = {
   sort_order: number;
   /** 出勤日に入れる記号（いつもの勤務時間。例: 9:00-13:30）。無ければ「〇」 */
   workCode?: string;
+  /** 送迎の運転ができる（できること に「運転」） */
+  canDrive?: boolean;
 };
 
 export type ShiftRules = {
   required: number;
   minNurse: number;
   minTrainer: number;
+  /** 送迎の運転ができる人の最低人数（0 なら見ない） */
+  minDrivers?: number;
   closedWeekdays: number[];
 };
 
@@ -49,6 +53,8 @@ export type DayCheck = {
   nurses: number;
   trainers: number;
   care: number;
+  /** 運転できる人の出勤数 */
+  drivers: number;
   messages: string[];
 };
 
@@ -57,6 +63,10 @@ export const isTrainer = (role: string) => role.includes("機能訓練指導員"
 export const isCare = (role: string) => role.includes("介護職員");
 
 const key = (staffId: number, date: string) => `${staffId}|${date}`;
+type Who = Pick<ShiftStaff, "role" | "canDrive">;
+const nurseP = (s: Who) => isNurse(s.role);
+const trainerP = (s: Who) => isTrainer(s.role);
+const driverP = (s: Who) => !!s.canDrive;
 
 function weekday(date: string): number {
   return new Date(`${date}T00:00:00`).getDay();
@@ -148,14 +158,15 @@ export function autoShift(input: ShiftInput): {
       const byNeed = (list: ShiftStaff[]) =>
         [...list].sort((a, b) => need(b) - need(a) || a.sort_order - b.sort_order || a.id - b.id);
 
-      const ensure = (pred: (role: string) => boolean, min: number) => {
-        for (const s of byNeed(candidates.filter((c) => !chosen.has(c.id) && pred(c.role)))) {
-          if (working().filter((w) => pred(w.role)).length >= min) break;
+      const ensure = (pred: (s: Who) => boolean, min: number) => {
+        for (const s of byNeed(candidates.filter((c) => !chosen.has(c.id) && pred(c)))) {
+          if (working().filter((w) => pred(w)).length >= min) break;
           chosen.add(s.id);
         }
       };
-      ensure(isNurse, rules.minNurse);
-      ensure(isTrainer, rules.minTrainer);
+      ensure(nurseP, rules.minNurse);
+      ensure(trainerP, rules.minTrainer);
+      ensure(driverP, rules.minDrivers ?? 0);
       // 必要人数に加え、週の残り日数で勤務日数を均等にならした人数まで入れる（週の前後で偏らないように）
       const remainingQuota = candidates.reduce((n, c) => n + (quota.get(c.id) ?? 0), 0);
       const fixedToday = staff.reduce((n, st) => n + (free(st) ? 0 : shiftWeight(grid.get(key(st.id, d)))), 0);
@@ -179,21 +190,22 @@ export function autoShift(input: ShiftInput): {
       const pullable = staff
         .filter((s) => softOff.has(key(s.id, d)) && (quota.get(s.id) ?? 0) > 0)
         .sort((a, b) => (quota.get(b.id) ?? 0) - (quota.get(a.id) ?? 0) || a.sort_order - b.sort_order || a.id - b.id);
-      const count = (pred: (role: string) => boolean) => staff.filter((s) => shiftWeight(grid.get(key(s.id, d))) > 0 && pred(s.role)).length;
+      const count = (pred: (s: Who) => boolean) => staff.filter((s) => shiftWeight(grid.get(key(s.id, d))) > 0 && pred(s)).length;
       const total = () => staff.reduce((n, s) => n + shiftWeight(grid.get(key(s.id, d))), 0);
-      const pull = (pred: (role: string) => boolean, enough: () => boolean) => {
+      const pull = (pred: (s: Who) => boolean, enough: () => boolean) => {
         for (const s of pullable) {
           if (enough()) return;
           const k = key(s.id, d);
-          if (!softOff.has(k) || !pred(s.role)) continue;
+          if (!softOff.has(k) || !pred(s)) continue;
           softOff.delete(k);
           grid.set(k, s.workCode || "〇");
           quota.set(s.id, (quota.get(s.id) ?? 0) - 1);
           overridden.push({ staff_id: s.id, date: d });
         }
       };
-      pull(isNurse, () => count(isNurse) >= rules.minNurse);
-      pull(isTrainer, () => count(isTrainer) >= rules.minTrainer);
+      pull(nurseP, () => count(nurseP) >= rules.minNurse);
+      pull(trainerP, () => count(trainerP) >= rules.minTrainer);
+      pull(driverP, () => count(driverP) >= (rules.minDrivers ?? 0));
       pull(() => true, () => total() >= rules.required);
     });
   }
@@ -202,13 +214,14 @@ export function autoShift(input: ShiftInput): {
 }
 
 /** 日ごとの人数集計と不足チェック（手で調整した後の再チェックにも使う） */
-export function checkShift(dates: string[], staff: Pick<ShiftStaff, "id" | "role">[], rules: ShiftRules, grid: Map<string, string>): DayCheck[] {
+export function checkShift(dates: string[], staff: Pick<ShiftStaff, "id" | "role" | "canDrive">[], rules: ShiftRules, grid: Map<string, string>): DayCheck[] {
   const closed = new Set(rules.closedWeekdays);
   return dates.map((d) => {
     let workers = 0;
     let nurses = 0;
     let trainers = 0;
     let care = 0;
+    let drivers = 0;
     for (const s of staff) {
       const w = shiftWeight(grid.get(key(s.id, d)));
       if (w === 0) continue;
@@ -216,13 +229,15 @@ export function checkShift(dates: string[], staff: Pick<ShiftStaff, "id" | "role
       if (isNurse(s.role)) nurses++;
       if (isTrainer(s.role)) trainers++;
       if (isCare(s.role)) care++;
+      if (s.canDrive) drivers++;
     }
     const messages: string[] = [];
     if (!closed.has(weekday(d))) {
       if (workers < rules.required) messages.push(`出勤 ${workers}/${rules.required}名`);
       if (nurses < rules.minNurse) messages.push("看護師不足");
       if (trainers < rules.minTrainer) messages.push("機能訓練指導員不足");
+      if (drivers < (rules.minDrivers ?? 0)) messages.push("運転できる人不足");
     }
-    return { date: d, workers, nurses, trainers, care, messages };
+    return { date: d, workers, nurses, trainers, care, drivers, messages };
   });
 }

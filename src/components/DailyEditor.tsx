@@ -1,5 +1,6 @@
 "use client";
 
+import { hideName } from "@/lib/privacy";
 import Link from "next/link";
 import { useEffect, useMemo, useRef, useState, useTransition } from "react";
 import {
@@ -95,7 +96,7 @@ export default function DailyEditor({ initial, scheduled, planContext, slots, st
   const vehicleById = useMemo(() => new Map(vehicles.map((v) => [v.id, v])), [vehicles]);
   const codeOf = new Map(d.shifts.map((s) => [s.staff_id, s.code]));
   const works = (id: number) => shiftWorks(codeOf.get(id));
-  const cname = (id: number) => clientById.get(id)?.name ?? "?";
+  const cname = (id: number) => (clientById.has(id) ? hideName(clientById.get(id)?.name) : "?");
   const sname = (id: number | null) => (id != null ? (staffById.get(id)?.name ?? "?") : "");
   const vname = (id: number | null) => (id != null ? (vehicleById.get(id)?.name ?? "?") : "車両未定");
   const hasSkill = (s: StaffLite, ks: readonly string[]) => s.skills.some((k) => ks.includes(k));
@@ -167,7 +168,7 @@ export default function DailyEditor({ initial, scheduled, planContext, slots, st
   const removeRun = (key: string) => update((p) => ({ ...p, runs: p.runs.filter((r) => r.key !== key) }));
   const boardClient = (cid: number): BoardClient | undefined => {
     const c = clientById.get(cid);
-    return c && { name: c.name, route: c.route, wheelchair: c.wheelchair, point: c.point };
+    return c && { name: hideName(c.name), route: c.route, wheelchair: c.wheelchair, point: c.point };
   };
   const unassigned = (run: RunKind) =>
     presentIds(RUN_INFO[run].session)
@@ -490,7 +491,7 @@ export default function DailyEditor({ initial, scheduled, planContext, slots, st
                     <option value="">＋ 臨時・振替の利用を追加</option>
                     {addable.map((c) => (
                       <option key={c.id} value={c.id}>
-                        {c.name}
+                        {hideName(c.name)}
                       </option>
                     ))}
                   </select>
@@ -506,7 +507,7 @@ export default function DailyEditor({ initial, scheduled, planContext, slots, st
                         return (
                           <tr key={a.client_id} className={isP ? "" : "bg-slate-50 text-slate-500"}>
                             <td className={`${td} whitespace-nowrap`}>
-                              {c?.name}
+                              {hideName(c?.name)}
                               <span className="ml-1 text-[11px] text-slate-500">{c?.care_level}</span>
                               {a.extra ? <span className="ml-1 rounded bg-violet-100 px-1 text-[11px] text-violet-700">臨時</span> : null}
                             </td>

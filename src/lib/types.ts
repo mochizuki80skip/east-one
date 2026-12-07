@@ -11,6 +11,8 @@ export type Store = {
   required_staff: number;
   min_nurse: number;
   min_trainer: number;
+  /** 送迎の運転ができる人の最低人数（シフト）。古いデータには無い */
+  min_drivers?: number;
   closed_weekdays: string;
   am_slots: string;
   pm_slots: string;

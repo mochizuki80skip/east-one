@@ -7,7 +7,7 @@ import { askOperator, getOperator, touchOperator } from "./operator";
 export const API_URL = process.env.NEXT_PUBLIC_API_URL || "/api/index.php";
 
 /** 担当者番号を付けて送る操作（保存・書き出しの記録） */
-const OPERATOR_ACTIONS = new Set(["batch", "audit"]);
+const OPERATOR_ACTIONS = new Set(["batch", "audit", "clear_addresses"]);
 
 export class ApiError extends Error {
   constructor(
@@ -113,6 +113,8 @@ export const api = {
   /** 保存・削除をまとめて行う。system は画面が自動で行う処理（担当者の読み取りを出さない） */
   batch: async (ops: BatchOp[], opts: { system?: boolean } = {}) =>
     ops.length ? (await call<{ results: { c: string; id: string; rev?: number }[] }>("batch", { body: { ops }, system: opts.system })).results : [],
+  /** 住所録を消す（全店舗の利用者の住所・位置と、位置を調べたときの控え） */
+  clearAddresses: () => call<{ clients: number; cache: number }>("clear_addresses", { body: {} }),
   /** 住所 → 緯度・経度（見つからなければ null） */
   geocode: async (q: string) => (await call<{ result: { lat: number; lng: number; title: string } | null }>("geocode", { body: { q } })).result,
   generate: (prompt: string) => call<{ engine: "claude" | "none"; text?: string; warning?: string }>("generate", { body: { prompt } }),

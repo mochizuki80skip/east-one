@@ -21,6 +21,7 @@ type StaffRow = {
   /** 勤務時間のパターン（先頭がいつもの時間） */
   patterns: string[];
   workCode?: string;
+  canDrive?: boolean;
 };
 type Props = {
   storeId: number;
@@ -299,7 +300,7 @@ export default function ShiftEditor({ storeId, ym, dates, staff, rules, initialC
         <div className="no-print space-y-1 rounded bg-amber-50 px-3 py-2 text-sm text-amber-900">
           <p className="font-semibold">希望休を入力しています。日付のマスを押して「希休」を選び、最後に 💾 保存 を押してください。</p>
           <p>
-            ・<b>希休（希望休）</b>は「なるべく休み」です。自動作成はまず休みにして組みますが、その日の必要人数・看護師・機能訓練指導員が足りないときは出勤になることがあります（赤枠で表示し、名前と日付をお知らせします）。
+            ・<b>希休（希望休）</b>は「なるべく休み」です。自動作成はまず休みにして組みますが、その日の必要人数・看護師・機能訓練指導員・運転できる人が足りないときは出勤になることがあります（赤枠で表示し、名前と日付をお知らせします）。
           </p>
           <p>
             ・<b>有・前有・後有（有給）</b>は必ず休みにします。
@@ -417,6 +418,7 @@ export default function ShiftEditor({ storeId, ym, dates, staff, rules, initialC
                 ["介護職員数", (c: (typeof checks)[number]) => c.care, () => false],
                 ["機能訓練指導員数", (c: (typeof checks)[number]) => c.trainers, (c: (typeof checks)[number]) => c.trainers < rules.minTrainer],
                 ["看護師", (c: (typeof checks)[number]) => c.nurses, (c: (typeof checks)[number]) => c.nurses < rules.minNurse],
+                ["運転できる人", (c: (typeof checks)[number]) => c.drivers, (c: (typeof checks)[number]) => c.drivers < (rules.minDrivers ?? 0)],
               ] as const
             ).map(([labelText, val, bad]) => (
               <tr key={labelText}>

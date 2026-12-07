@@ -101,3 +101,23 @@ test("出勤日には、その人のいつもの勤務時間を入れる（半�
   const day = checks.find((c) => grid.get(`3|${c.date}`) === "9:00-13:30")!;
   assert.equal(day.workers % 1, 0.5);
 });
+
+test("運転できる人の最低人数を満たすように入れ、足りない日は知らせる", () => {
+  const dates = week;
+  const all = [1, 2, 3, 4, 5, 6];
+  const staff: ShiftStaff[] = [
+    { id: 1, role: "介護職員", days_per_week: 6, available_weekdays: all, sort_order: 1 },
+    { id: 2, role: "介護職員", days_per_week: 6, available_weekdays: all, sort_order: 2 },
+    { id: 3, role: "介護職員", days_per_week: 3, available_weekdays: all, sort_order: 3, canDrive: true },
+  ];
+  const rules = { required: 1, minNurse: 0, minTrainer: 0, minDrivers: 1, closedWeekdays: [0] };
+  const r = autoShift({ dates, staff, rules, requests: new Map(), locked: new Map(), busyElsewhere: new Set() });
+  const open = dates.filter((d) => new Date(`${d}T00:00:00`).getDay() !== 0);
+  const driverDays = open.filter((d) => r.grid.get(`3|${d}`) === "〇");
+  assert.equal(driverDays.length, 3);
+  for (const c of r.checks.filter((x) => open.includes(x.date))) {
+    const drives = driverDays.includes(c.date);
+    assert.equal(c.drivers, drives ? 1 : 0);
+    assert.equal(c.messages.includes("運転できる人不足"), !drives);
+  }
+});

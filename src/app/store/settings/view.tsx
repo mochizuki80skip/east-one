@@ -104,6 +104,11 @@ export default function SettingsView() {
             <input name="min_trainer" type="number" min={0} defaultValue={store.min_trainer} className={`${input} w-20`} />
           </div>
           <div>
+            <label className={label}>運転できる人の最低人数（送迎）</label>
+            <input name="min_drivers" type="number" min={0} defaultValue={store.min_drivers ?? 0} className={`${input} w-20`} />
+            <p className="mt-0.5 text-xs text-slate-500">スタッフの「できること」で「運転」にチェックがある人を数えます。0 なら見ません。</p>
+          </div>
+          <div>
             <label className={label}>時間割の1枠あたりの最大人数</label>
             <input name="slot_capacity" type="number" min={1} defaultValue={store.slot_capacity} className={`${input} w-20`} />
           </div>

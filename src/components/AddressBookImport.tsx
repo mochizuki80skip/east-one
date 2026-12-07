@@ -1,8 +1,10 @@
 "use client";
 
+import { hideName } from "@/lib/privacy";
 import { useState, useTransition } from "react";
 import { parseAddressBook } from "@/lib/address-book";
 import { decodeText } from "@/lib/csv";
+import { api } from "@/lib/api";
 import { clientsToLocate, importAddresses, listClientsWithSlots, locateClients, type ClientWithSlots } from "@/lib/data";
 import { hasPoint } from "@/lib/geo";
 import { btnPrimary, btnSecondary, input } from "./ui";
@@ -40,8 +42,8 @@ export default function AddressBookImport({ storeId, clients, onDone }: { storeI
         <span>住所あり {withAddress.length}名</span>
         <span className="text-emerald-700">📍 位置が分かる {located.length}名</span>
         {notFound.length > 0 && (
-          <span className="text-amber-700" title={notFound.map((c) => `${c.name}: ${c.address}`).join("\n")}>
-            位置が見つからない {notFound.length}名（{notFound.map((c) => c.name).join("・")}）
+          <span className="text-amber-700" title={notFound.map((c) => `${hideName(c.name)}: ${c.address}`).join("\n")}>
+            位置が見つからない {notFound.length}名（{notFound.map((c) => hideName(c.name)).join("・")}）
           </span>
         )}
         {noAddress.length > 0 && <span className="text-slate-500">送迎ありで住所が未登録 {noAddress.length}名</span>}
@@ -53,7 +55,7 @@ export default function AddressBookImport({ storeId, clients, onDone }: { storeI
               start(async () => {
                 try {
                   const r = await locate(todo);
-                  setMsg({ text: `位置を調べました（分かった ${r.located}名${r.notFound.length ? ` / 見つからない ${r.notFound.length}名: ${r.notFound.join("・")}` : ""}）` });
+                  setMsg({ text: `位置を調べました（分かった ${r.located}名${r.notFound.length ? ` / 見つからない ${r.notFound.length}名: ${r.notFound.map(hideName).join("・")}` : ""}）` });
                   onDone?.();
                 } catch (e) {
                   setProgress("");
@@ -121,8 +123,8 @@ export default function AddressBookImport({ storeId, clients, onDone }: { storeI
                 setMsg({
                   text:
                     `住所を登録しました（${r.matched}名）。位置が分かった ${g.located}名` +
-                    (g.notFound.length ? ` / 見つからない ${g.notFound.length}名: ${g.notFound.join("・")}` : "") +
-                    (r.unmatched.length ? `。利用者に同じ名前がいない ${r.unmatched.length}名: ${r.unmatched.join("・")}` : ""),
+                    (g.notFound.length ? ` / 見つからない ${g.notFound.length}名: ${g.notFound.map(hideName).join("・")}` : "") +
+                    (r.unmatched.length ? `。利用者に同じ名前がいない ${r.unmatched.length}名: ${r.unmatched.map(hideName).join("・")}` : ""),
                   bad: r.unmatched.length > 0 || g.notFound.length > 0,
                 });
                 setText("");
@@ -139,6 +141,27 @@ export default function AddressBookImport({ storeId, clients, onDone }: { storeI
           住所録を取り込む
         </button>
         {progress ? <span className="text-slate-600">{progress}</span> : msg && <span className={msg.bad ? "text-amber-800" : "text-slate-700"}>{msg.text}</span>}
+      </div>
+      <div className="border-t border-slate-200 pt-3">
+        <button
+          className="rounded border border-red-300 bg-white px-3 py-1.5 text-red-700 hover:bg-red-50 disabled:opacity-50"
+          disabled={pending}
+          onClick={() => {
+            if (!confirm("全店舗の利用者の住所と位置、住所から位置を調べたときの控えをすべて消します。\n消したものは元に戻せません。よろしいですか？")) return;
+            start(async () => {
+              try {
+                const r = await api.clearAddresses();
+                setMsg({ text: `住所録を消しました（利用者 ${r.clients}名の住所・位置、控え ${r.cache}件）。` });
+                onDone?.();
+              } catch (e) {
+                setMsg({ text: `消せませんでした: ${(e as Error).message}`, bad: true });
+              }
+            });
+          }}
+        >
+          🗑 保存した住所録をすべて消す
+        </button>
+        <span className="ml-2 text-xs text-slate-500">全店舗の利用者の住所・位置が消えます（送迎の「近い順・遠い順」は使えなくなります）。</span>
       </div>
     </div>
   );

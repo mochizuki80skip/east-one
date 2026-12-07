@@ -52,6 +52,7 @@ export async function submitStore(fd: FormData): Promise<number | null> {
     required_staff: num(fd, "required_staff", 5),
     min_nurse: num(fd, "min_nurse", 1),
     min_trainer: num(fd, "min_trainer", 1),
+    min_drivers: num(fd, "min_drivers", 0),
     closed_weekdays: fd.has("closed_marker") ? joinList(ids(fd, "closed_weekdays")) : "0",
     am_slots: slots("am_slots", "9:45,10:00,10:10,10:25,10:35,10:50"),
     pm_slots: slots("pm_slots", "14:05,14:20,14:45,14:55,15:10,15:20"),

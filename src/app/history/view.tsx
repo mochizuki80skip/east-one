@@ -20,7 +20,7 @@ const FIELD_LABELS: Record<string, string> = {
   driver_ids: "運転できる人", active: "使用中", office_id: "居宅", office: "居宅名", sort_order: "並び順", vehicle_id: "車両",
   morning_time: "時刻", noon_time: "時刻", noon_pick_time: "時刻", evening_time: "時刻", display_name: "書類の名称",
   contact_name: "お問い合わせ担当", capacity_am: "定員", capacity_pm: "定員", required_staff: "必要人数", min_nurse: "看護師の人数",
-  min_trainer: "機能訓練指導員の人数", closed_weekdays: "定休日", am_slots: "時間枠", pm_slots: "時間枠", slot_capacity: "時間枠の人数",
+  min_trainer: "機能訓練指導員の人数", min_drivers: "運転できる人の人数", closed_weekdays: "定休日", am_slots: "時間枠", pm_slots: "時間枠", slot_capacity: "時間枠の人数",
 };
 const KINDS = [
   { key: "", label: "すべて" },
