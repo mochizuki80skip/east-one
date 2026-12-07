@@ -97,7 +97,10 @@ export async function submitRoute(fd: FormData) {
 
 /** スタッフを保存し、ID を返す */
 export async function submitStaff(fd: FormData): Promise<number | undefined> {
-  const name = str(fd, "name");
+  // 苗字・名前で登録する（表示名は保存のときに「苗字（同じ苗字なら名前の頭文字）」に決まる）
+  const family = str(fd, "family_name").replace(/[\s\u3000]+/g, "");
+  const given = str(fd, "given_name").replace(/[\s\u3000]+/g, "");
+  const name = family || str(fd, "name");
   if (!name) return;
   const skills = fd
     .getAll("skills")
@@ -106,6 +109,7 @@ export async function submitStaff(fd: FormData): Promise<number | undefined> {
   return saveStaff({
     id: optId(fd, "id") ?? undefined,
     name,
+    ...(family ? { family_name: family, given_name: given } : {}),
     status: str(fd, "status") || "在籍",
     gender: (GENDERS as readonly string[]).includes(str(fd, "gender")) ? str(fd, "gender") : "",
     contract: (CONTRACTS as readonly string[]).includes(str(fd, "contract")) ? str(fd, "contract") : "",

@@ -22,6 +22,7 @@ import { deleteStaff, reissueStaffCode } from "@/lib/data";
 import Link from "next/link";
 import { submitStaff } from "@/lib/forms";
 import { links } from "@/lib/links";
+import { splitFullName } from "@/lib/staff-name";
 import { Card, btnDanger, btnPrimary, btnSecondary, input, label } from "./ui";
 
 type Pattern = { start: string; end: string };
@@ -35,6 +36,7 @@ const fmt = (min: number) => `${Math.floor(min / 60)}時間${min % 60 ? `${min %
 export default function StaffForm({ staff, stores, defaultStoreId }: { staff?: Staff; stores: Store[]; defaultStoreId?: number }) {
   const router = useRouter();
   const skills = splitList(staff?.skills);
+  const parts = staff?.family_name ? { family: staff.family_name, given: staff.given_name ?? "" } : splitFullName(staff?.name ?? "");
   const storeIds = staff ? splitList(staff.store_ids).map(Number) : defaultStoreId ? [defaultStoreId] : [];
   const days = splitList(staff?.available_weekdays ?? "1,2,3,4,5,6").map(Number);
   const initialContract = (CONTRACTS as readonly string[]).includes(staff?.contract ?? "") ? (staff!.contract as Contract) : "";
@@ -63,8 +65,19 @@ export default function StaffForm({ staff, stores, defaultStoreId }: { staff?: S
       >
         {staff && <input type="hidden" name="id" value={staff.id} />}
         <div>
-          <label className={label}>名前</label>
-          <input name="name" defaultValue={staff?.name} required className={`${input} w-full`} />
+          <div className="flex gap-2">
+            <div className="flex-1">
+              <label className={label}>苗字</label>
+              <input name="family_name" defaultValue={parts.family} required className={`${input} w-full`} />
+            </div>
+            <div className="flex-1">
+              <label className={label}>名前</label>
+              <input name="given_name" defaultValue={parts.given} className={`${input} w-full`} />
+            </div>
+          </div>
+          <p className="mt-1 text-xs text-slate-500">
+            画面・印刷では苗字だけを表示します（同じ苗字の人がいるときは名前の頭文字を付けます）。{staff && <>今の表示: <b>{staff.name}</b></>}
+          </p>
           <div className="mt-2 flex items-center gap-4 text-sm">
             <span className="text-xs font-semibold text-slate-600">性別</span>
             {GENDERS.map((g) => (

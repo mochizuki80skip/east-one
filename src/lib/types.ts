@@ -28,7 +28,11 @@ export type Store = {
 
 export type Staff = {
   id: number;
+  /** 表示名（苗字。同じ苗字の人がいれば名前の頭文字を付ける。保存のときに自動で決まる） */
   name: string;
+  /** 苗字・名前（古いデータには無い。無ければ name をそのまま表示） */
+  family_name?: string;
+  given_name?: string;
   /** 在籍状況（在籍・休職・退職） */
   status: string;
   /** 担当者番号（担当者カードのバーコード）。サーバーが自動で振る */

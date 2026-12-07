@@ -142,7 +142,8 @@ export function parseWeeklyList(tsv: string, defaultSession?: Session): WeeklyPa
     : { clients, sessions: [...sessions], skipped, hint: "利用者の名前が見つかりませんでした。「月 火 水…」の見出し行から、午後の「計」の行までを選択してコピーしてください。" };
 }
 
-export type ImportedStaff = { name: string; role: string; employment: string };
+/** name は空白を詰めた名前（同じ人を見分ける用）。苗字と名前の間に空白があれば family・given に分ける */
+export type ImportedStaff = { name: string; role: string; employment: string; family?: string; given?: string };
 
 export function parseStaffSheet(tsv: string): ImportedStaff[] {
   const out: ImportedStaff[] = [];
@@ -153,7 +154,8 @@ export function parseStaffSheet(tsv: string): ImportedStaff[] {
     const name = normalizeName(r[3] ?? "");
     if (!name || role === "資格" || !/^[ABCD]$/.test(employment) || seen.has(name)) continue;
     seen.add(name);
-    out.push({ name, role, employment });
+    const parts = toHalfWidth(r[3] ?? "").trim().split(/\s+/).filter(Boolean);
+    out.push(parts.length >= 2 ? { name, role, employment, family: parts[0], given: parts.slice(1).join("") } : { name, role, employment });
   }
   return out;
 }

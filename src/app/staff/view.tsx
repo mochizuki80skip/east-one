@@ -6,6 +6,7 @@ import { EMPLOYMENT_TYPES, splitList } from "@/lib/constants";
 import { links } from "@/lib/links";
 import { Card, PageTitle, btnPrimary, btnSecondary, td, th } from "@/components/ui";
 import StaffImport from "@/components/StaffImport";
+import StaffNameConvert from "@/components/StaffNameConvert";
 import { Loading } from "@/components/Loading";
 import { useLoad } from "@/components/useLoad";
 import { useQuery } from "@/components/useQuery";
@@ -13,11 +14,12 @@ import { useQuery } from "@/components/useQuery";
 export default function StaffView() {
   const { store: storeId, all } = useQuery();
   const { data, error, reload } = useLoad(async () => {
-    const [stores, staff] = await Promise.all([listStores(), listStaff({ storeId: storeId || undefined, activeOnly: !all })]);
-    return { stores, staff };
+    const [stores, everyone] = await Promise.all([listStores(), listStaff()]);
+    const staff = everyone.filter((s) => (!storeId || splitList(s.store_ids).includes(String(storeId))) && (all || s.status === "在籍"));
+    return { stores, staff, everyone };
   }, [storeId, all]);
   if (!data) return <Loading error={error} />;
-  const { stores, staff } = data;
+  const { stores, staff, everyone } = data;
   const storeName = new Map(stores.map((s) => [s.id, s.name]));
   const empLabel = new Map<string, string>(EMPLOYMENT_TYPES.map((e) => [e.code, e.label]));
 
@@ -41,6 +43,7 @@ export default function StaffView() {
       >
         スタッフ
       </PageTitle>
+      <StaffNameConvert staff={everyone} onDone={reload} />
       <div className="flex flex-wrap items-center gap-2 text-sm">
         <Link href={links.staff(undefined, all)} className={!storeId ? btnPrimary : btnSecondary}>
           全店舗

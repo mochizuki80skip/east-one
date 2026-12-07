@@ -16,6 +16,7 @@ import { cmKey, type ImportedCareManager } from "./caremanager-import";
 import type { AddressEntry } from "./address-book";
 import { hasPoint } from "./geo";
 import { normalizeName } from "./import";
+import { displayNames, fullNameOf } from "./staff-name";
 import { driverGroupOf, type TransportHistory } from "./transport";
 import type { TrainingHistory } from "./timetable";
 import type {
@@ -117,12 +118,53 @@ export async function getStaff(id: number): Promise<Staff | undefined> {
 }
 export async function saveStaff(s: Omit<Staff, "id" | "store_ids"> & { id?: number; storeIds: number[] }): Promise<number> {
   const { storeIds, ...rest } = s;
-  return saveOne("staff", s.id, { ...rest, store_ids: joinList([...new Set(storeIds)]) });
+  const staff = await all<Staff>("staff");
+  const record = { ...rest, store_ids: joinList([...new Set(storeIds)]) };
+  if (s.id) {
+    // 表示名（苗字・同じ苗字なら頭文字）は全員分をそろえて一緒に保存する
+    const next = staff.map((x) => (x.id === s.id ? ({ ...x, ...record, id: s.id } as Staff) : x));
+    if (!next.some((x) => x.id === s.id)) next.push({ ...record, id: s.id } as Staff);
+    await api.batch(namedOps(next, new Set([s.id])));
+    return s.id;
+  }
+  const names = displayNames([...staff, { ...record, id: -1 } as Staff]);
+  const id = await saveOne("staff", undefined, { ...record, name: names.get(-1) ?? record.name });
+  await syncStaffNames();
+  return id;
+}
+/** 表示名を付け直した保存内容（always に入れた人は名前が変わらなくても保存する） */
+function namedOps(staff: Staff[], always = new Set<number>()): BatchOp[] {
+  const names = displayNames(staff);
+  return staff
+    .filter((x) => always.has(x.id) || (names.get(x.id) ?? x.name) !== x.name)
+    .map((x) => put("staff", x.id, { ...x, name: names.get(x.id) ?? x.name }));
+}
+/** スタッフの表示名を今のルール（苗字・同じ苗字なら頭文字）にそろえる。変えた人数を返す */
+export async function syncStaffNames(): Promise<number> {
+  const ops = namedOps(await all<Staff>("staff"));
+  await api.batch(ops);
+  return ops.length;
+}
+/**
+ * 今の名前を苗字・名前に分けて登録し、表示名をルールにそろえる（スタッフ一覧の「名前の表示をそろえる」）。
+ * rows に無い人はそのまま。
+ */
+export async function convertStaffNames(rows: { id: number; family: string; given: string }[]): Promise<number> {
+  const byId = new Map(rows.map((r) => [r.id, r]));
+  const staff = (await all<Staff>("staff")).map((x) => {
+    const r = byId.get(x.id);
+    return r ? { ...x, family_name: r.family.trim(), given_name: r.given.trim() } : x;
+  });
+  const ops = namedOps(staff, new Set(rows.map((r) => r.id)));
+  await api.batch(ops);
+  return ops.length;
 }
 export async function deleteStaff(id: number) {
   const vehicles = await all<Vehicle>("vehicles");
+  const rest = (await all<Staff>("staff")).filter((x) => x.id !== id);
   await api.batch([
     del("staff", id),
+    ...namedOps(rest),
     ...vehicles
       .filter((v) => splitList(v.driver_ids).includes(String(id)))
       .map((v) => put("vehicles", v.id, { ...v, driver_ids: joinList(splitList(v.driver_ids).filter((x) => x !== String(id))) })),
@@ -145,7 +187,7 @@ export async function saveStaffSkills(changes: { id: number; skills: string[] }[
 }
 export async function importStaff(storeId: number, list: ImportedStaff[]): Promise<{ created: number; linked: number }> {
   const staff = await all<Staff>("staff");
-  const byName = new Map(staff.map((s) => [normalizeName(s.name), s]));
+  const byName = new Map(staff.flatMap((s) => [[normalizeName(s.name), s] as const, [normalizeName(fullNameOf(s)), s] as const]));
   let maxOrder = staff.reduce((m, s) => Math.max(m, s.sort_order), 0);
   const ops: BatchOp[] = [];
   let created = 0;
@@ -165,7 +207,9 @@ export async function importStaff(storeId: number, list: ImportedStaff[]): Promi
     const contract = st.employment === "A" || st.employment === "B" ? "正社員" : "パート";
     ops.push(
       put("staff", null, {
-        name: st.name,
+        name: st.family || st.name,
+        family_name: st.family ?? "",
+        given_name: st.given ?? "",
         status: "在籍",
         employment: st.employment,
         role: st.role,
@@ -183,6 +227,7 @@ export async function importStaff(storeId: number, list: ImportedStaff[]): Promi
     linked++;
   }
   await api.batch(ops);
+  if (created) await syncStaffNames();
   return { created, linked };
 }
 
