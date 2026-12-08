@@ -229,13 +229,13 @@ foreach (CATEGORIES as $k => $v) {
 }
 echo '</select></label>
 <label>タイトル（ホームページに表示されます）<input type="text" name="title" maxlength="80" required placeholder="例：2026年度 第2回 運営推進会議 議事録" value="' . h($form['title'] ?? '') . '"></label>
-<label>日付（開催日・作成日など）<input type="date" name="date" required value="' . h($form['date'] ?? date('Y-m-d')) . '"></label>
+<label>日付（会議の開催日・資料の作成日。登録した日ではありません）<input type="date" name="date" required value="' . h($form['date'] ?? date('Y-m-d')) . '"></label>
 <fieldset><legend>登録のしかた</legend>
 <label class="radio"><input type="radio" name="source" value="file"' . (($form['source'] ?? 'file') === 'file' ? ' checked' : '') . '> ファイルを選ぶ（PDF・Excel・Word）</label>
 <label class="radio"><input type="radio" name="source" value="google"' . (($form['source'] ?? '') === 'google' ? ' checked' : '') . '> Google スプレッドシート・ドキュメントのリンクを貼る</label>
 </fieldset>
 <div class="src src-file"><input type="file" name="file" accept=".pdf,.xlsx,.xls,.docx,.doc">
-<p class="hint">20MBまで。ご家族がスマホで開きやすいのは PDF です。Excel・Word はスマホではダウンロードになります。</p></div>
+<p class="hint">20MBまで。<b>できるだけ PDF にしてから登録してください。</b>Word・Excel のファイルには、作成者の名前やメールアドレス、変更履歴・コメントなどの見えない情報が残り、ダウンロードした人に読まれます。また、スマホでは開けないことがあります。</p></div>
 <div class="src src-google"><input type="url" name="url" placeholder="https://docs.google.com/…">
 <p class="hint">Google 側の共有設定を「リンクを知っている全員（閲覧者）」にしてください。そうしないと、見る人に「アクセス権が必要です」と表示されます。</p></div>
 <button type="submit" class="btn">登録する</button>

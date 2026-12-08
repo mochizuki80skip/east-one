@@ -14,6 +14,9 @@ RewriteCond %{HTTPS} !on [OR]
 RewriteCond %{HTTP_HOST} !^east-one\.hachimaru-80skip\.com$ [NC]
 RewriteRule ^(.*)$ https://east-one.hachimaru-80skip.com/$1 [R=301,L]
 
+# 重要事項・運営規程は「公開資料」に掲載したので、旧ページは転送する
+RewriteRule ^juyojiko\.html$ /documents.html#juyo [R=301,L,NE]
+
 # /index.html を / にそろえる
 RewriteCond %{THE_REQUEST} \s/index\.html[\s?]
 RewriteRule ^index\.html$ / [R=301,L]
