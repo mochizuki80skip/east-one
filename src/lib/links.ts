@@ -19,6 +19,8 @@ export const links = {
   dailyPrint: (store: number, date: string) => q("/store/daily/print/", { store, date }),
   shifts: (store: number, ym: string) => q("/store/shifts/", { store, ym }),
   weekly: (store: number) => q("/store/weekly/", { store }),
+  /** 送迎テンプレート（曜日ごと） */
+  templates: (store: number) => q("/store/templates/", { store }),
   clients: (store: number, all?: boolean) => q("/store/clients/", { store, all: all ? 1 : undefined }),
   clientEdit: (store: number, id?: number, back?: string) => q("/store/clients/edit/", { store, id, back }),
   monthly: (store: number, ym: string) => q("/store/monthly/", { store, ym }),

@@ -211,7 +211,15 @@ export default function DispatchBoard(p: Props) {
                   <SortableContext items={r.riders.map((x) => itemId(x.client_id))} strategy={verticalListSortingStrategy}>
                     <div className="min-h-12 space-y-1 p-2">
                       {r.riders.map((x, i) => (
-                        <Chip key={x.client_id} cid={x.client_id} c={p.client(x.client_id)} origin={p.origin} seq={i + 1} onRemove={() => p.onPlace(x.client_id, null)} />
+                        <Chip
+                          key={x.client_id}
+                          cid={x.client_id}
+                          c={p.client(x.client_id)}
+                          origin={p.origin}
+                          seq={i + 1}
+                          extra={[x.time, x.note].filter(Boolean).join(" ")}
+                          onRemove={() => p.onPlace(x.client_id, null)}
+                        />
                       ))}
                       {r.riders.length === 0 && <div className="rounded border border-dashed p-2 text-center text-xs text-slate-400">ここに名前をドラッグ</div>}
                     </div>
@@ -241,7 +249,22 @@ function Container({ id, className, children }: { id: string; className: string;
   );
 }
 
-function Chip({ cid, c, origin, seq, onRemove }: { cid: number; c: BoardClient | undefined; origin: Point | null; seq?: number; onRemove?: () => void }) {
+function Chip({
+  cid,
+  c,
+  origin,
+  seq,
+  extra,
+  onRemove,
+}: {
+  cid: number;
+  c: BoardClient | undefined;
+  origin: Point | null;
+  seq?: number;
+  /** 時刻・特記事項（送迎テンプレートから） */
+  extra?: string;
+  onRemove?: () => void;
+}) {
   const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({ id: itemId(cid) });
   const style = { transform: CSS.Translate.toString(transform), transition, opacity: isDragging ? 0.35 : 1 };
   return (
@@ -251,6 +274,7 @@ function Chip({ cid, c, origin, seq, onRemove }: { cid: number; c: BoardClient |
         <div {...attributes} {...listeners} className="flex-1 touch-none">
           <ChipBody c={c} origin={origin} />
         </div>
+        {extra && <span className="max-w-24 truncate text-[10px] text-slate-500" title={extra}>{extra}</span>}
         {onRemove && (
           <button onClick={onRemove} className="px-1 text-xs text-slate-400 hover:text-red-600" title="グループから外す">
             ×

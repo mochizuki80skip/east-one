@@ -16,6 +16,7 @@ import {
   shiftLabel,
   shiftWorks,
   TRAINING_SKILLS,
+  WEEKDAYS,
   type Duty,
   type RunKind,
   type Session,
@@ -30,7 +31,9 @@ import DispatchBoard, { type BoardClient, type BoardVehicle } from "./DispatchBo
 import { dailyReportRow, reasonsTsv, reportRowTsv } from "@/lib/daily-report";
 import { qualificationSummary } from "@/lib/staffing";
 import { autoPlanDaily, autoPlanTraining, type PlanContext } from "@/lib/daily-plan";
-import { getDaily, saveDaily } from "@/lib/data";
+import { getDaily, saveDaily, saveTemplates } from "@/lib/data";
+import { applyTemplate, assignVehicles, resolveTemplate, RUN_SHORT, templateFromRuns, type TemplateGroup } from "@/lib/transport-template";
+import { weekdayOf } from "@/lib/date";
 import { links } from "@/lib/links";
 import { btnGreen, btnPrimary, btnSecondary, input, td, th } from "./ui";
 
@@ -61,6 +64,8 @@ type Props = {
   vehicles: VehicleLite[];
   /** 店舗の位置（送迎の近い順・遠い順の基準。分からなければ null） */
   origin: Point | null;
+  /** この曜日の送迎テンプレート（無ければ null） */
+  template?: TemplateGroup[] | null;
 };
 
 /** 時間割の一覧に常に表示する行数 */
@@ -80,7 +85,8 @@ const hm = (s: string | null | undefined) => {
   return t.slice(5, 16).replace("-", "/");
 };
 
-export default function DailyEditor({ initial, scheduled, planContext, slots, staff, clients, vehicles, origin }: Props) {
+export default function DailyEditor({ initial, scheduled, planContext, slots, staff, clients, vehicles, origin, template: initialTemplate = null }: Props) {
+  const [template, setTemplate] = useState<TemplateGroup[] | null>(initialTemplate);
   const [d, setD] = useState<DailyDetail>(initial);
   const [dirty, setDirty] = useState(false);
   /** 画面を開いた（前回保存した）ときのその日の勤務。保存のとき、この画面で変えた人の分だけシフト表へ反映する */
@@ -404,6 +410,46 @@ export default function DailyEditor({ initial, scheduled, planContext, slots, st
     );
   };
 
+  // ---------- 送迎テンプレート ----------
+  const [templateMsg, setTemplateMsg] = useState<string[] | null>(null);
+  /** 曜日のテンプレートから送迎を作る（その日に来る方だけ。運転手・添乗は空のまま） */
+  const applyFromTemplate = () => {
+    if (!template?.length) return;
+    if (d.runs.some((r) => r.riders.length > 0) && !confirm("今の送迎の組み方を、テンプレートで作り直します。運転手・添乗もいったん空になります。よろしいですか？")) return;
+    const groups = assignVehicles(resolveTemplate(template, clients), vehicles);
+    const present = d.attendance
+      .filter((a) => a.status === "present" && clientById.get(a.client_id)?.uses_transport)
+      .map((a) => ({ client_id: a.client_id, session: a.session }));
+    const r = applyTemplate(groups, present);
+    update((p) => ({ ...p, runs: r.runs }));
+    const lines = [`${WEEKDAYS[weekdayOf(d.date)]}曜のテンプレートから送迎を作りました。運転手・添乗を割り振ってください。`];
+    if (r.skipped.length) lines.push(`お休み・この日の予定に無いため外した方: ${r.skipped.length}名`);
+    if (r.notInTemplate.length)
+      lines.push(
+        `テンプレートの便に入っていない方（新規・臨時など。「まだグループに入っていない方」から入れてください）: ` +
+          r.notInTemplate.map((a) => `${cname(a.client_id)}（${a.runs.map((k) => RUN_SHORT[k]).join("・")}）`).join("、"),
+      );
+    if (r.unmatched.length) lines.push(`利用者が見つからない名前（送迎テンプレートの画面で利用者を選んでください）: ${r.unmatched.join("・")}`);
+    const noVehicle = groups.filter((g) => g.vehicle_id == null && g.vehicle_name).map((g) => g.vehicle_name);
+    if (noVehicle.length) lines.push(`店舗設定に無い車の名前（車両はあとで選んでください）: ${[...new Set(noVehicle)].join("・")}`);
+    setTemplateMsg(lines);
+  };
+  /** この日の送迎の組み方を、曜日のテンプレートにする（運転手は入れない） */
+  const saveAsTemplate = () => {
+    const wd = weekdayOf(d.date);
+    if (!confirm(`この日の送迎の組み方（車・乗る順番）を、${WEEKDAYS[wd]}曜のテンプレートにします。今の${WEEKDAYS[wd]}曜のテンプレートと置き換わります（運転手は入れません）。よろしいですか？`)) return;
+    const groups = templateFromRuns(d.runs, (id) => clientById.get(id)?.name ?? "", (id) => (id != null ? (vehicleById.get(id)?.name ?? "") : ""));
+    start(async () => {
+      try {
+        await saveTemplates(d.store_id, new Map([[wd, groups]]));
+        setTemplate(groups);
+        setTemplateMsg([`${WEEKDAYS[wd]}曜のテンプレートにしました（${groups.length}組）。`]);
+      } catch (e) {
+        setTemplateMsg([`テンプレートにできませんでした: ${(e as Error).message}`]);
+      }
+    });
+  };
+
   const staffSelect = (value: number | null, onChange: (v: number | null) => void, candidates: { id: number; name: string }[], extraClass = "") => (
     <select value={value ?? ""} onChange={(e) => onChange(e.target.value ? Number(e.target.value) : null)} className={`${input} ${extraClass}`}>
       <option value="">未定</option>
@@ -668,6 +714,25 @@ export default function DailyEditor({ initial, scheduled, planContext, slots, st
             昼送車と昼迎車は、同じ車両なら運転者が自動でそろいます。車両・運転・添乗・時刻・乗車順は手で変更できます。
           </span>
         </h2>
+        <div className="no-print mb-3 flex flex-wrap items-center gap-2 rounded bg-slate-50 px-3 py-2 text-sm">
+          <button onClick={applyFromTemplate} disabled={pending || !template?.length} className={btnPrimary}>
+            🗂 {WEEKDAYS[weekdayOf(d.date)]}曜のテンプレートから作る
+          </button>
+          <button onClick={saveAsTemplate} disabled={pending || !d.runs.some((r) => r.riders.length > 0)} className={btnSecondary}>
+            📌 この日の送迎を{WEEKDAYS[weekdayOf(d.date)]}曜のテンプレートにする
+          </button>
+          <Link href={links.templates(d.store_id)} className="text-xs text-brand-700 underline">
+            送迎テンプレートを見る・直す
+          </Link>
+          {!template?.length && <span className="text-xs text-slate-500">{WEEKDAYS[weekdayOf(d.date)]}曜のテンプレートはまだありません。</span>}
+        </div>
+        {templateMsg && (
+          <div className="no-print mb-3 space-y-0.5 rounded border border-sky-200 bg-sky-50 px-3 py-2 text-sm" data-template-result>
+            {templateMsg.map((m, i) => (
+              <div key={i}>{m}</div>
+            ))}
+          </div>
+        )}
         <div className="space-y-6">
           {RUNS.map((rk) => {
             const runs = d.runs.filter((r) => r.run === rk.key);

@@ -4,7 +4,7 @@ declare(strict_types=1);
 /** 保存できるデータの種類 */
 const COLLECTIONS = [
     'stores', 'staff', 'offices', 'care_managers', 'vehicles', 'routes', 'clients',
-    'shifts', 'shift_requests', 'daily', 'monthly',
+    'shifts', 'shift_requests', 'daily', 'monthly', 'templates',
 ];
 /** 連番の ID を振るデータの種類 */
 const NUMBERED = ['stores', 'staff', 'offices', 'care_managers', 'vehicles', 'routes', 'clients'];
@@ -374,7 +374,7 @@ function require_operator(PDO $pdo): array
 const AUDIT_LABELS = [
     'stores' => '店舗', 'staff' => 'スタッフ', 'offices' => '居宅', 'care_managers' => 'ケアマネ', 'vehicles' => '車両',
     'routes' => '送迎ルート', 'clients' => '利用者', 'shifts' => 'シフト表', 'shift_requests' => '希望休',
-    'daily' => '日々のスケジュール', 'monthly' => '月次報告',
+    'daily' => '日々のスケジュール', 'monthly' => '月次報告', 'templates' => '送迎テンプレート',
 ];
 
 /** @param array{id: int|null, name: string}|null $operator */
@@ -417,6 +417,11 @@ function audit_target(PDO $pdo, string $coll, string $id, ?array $data): string
     if (in_array($coll, ['daily', 'shifts'], true) && str_contains($id, ':')) {
         [$store, $when] = explode(':', $id, 2);
         return trim("$label {$nameOf('stores', $store)} $when");
+    }
+    if ($coll === 'templates' && str_contains($id, ':')) {
+        [$store, $wd] = explode(':', $id, 2);
+        $wdName = ['日', '月', '火', '水', '木', '金', '土'][(int)$wd] ?? $wd;
+        return trim("$label {$nameOf('stores', $store)} {$wdName}曜");
     }
     if ($coll === 'monthly' && str_contains($id, ':')) {
         [$client, $ym] = explode(':', $id, 2);
@@ -697,6 +702,7 @@ function doc_stores(PDO $pdo, string $coll, string $id, ?array $data): ?array
             return int_list($data['store_ids'] ?? []);
         case 'shifts':
         case 'daily':
+        case 'templates':
             return [(int)explode(':', $id)[0]];
         case 'monthly':
             $cid = explode(':', $id)[0];

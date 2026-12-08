@@ -23,6 +23,8 @@ export function placeRider(
   index?: number,
   newRun?: { key: string },
 ): DailyRun[] {
+  // 動かす前の内容（時刻・特記事項）は持っていく
+  const before = runs.find((r) => r.run === run && r.riders.some((x) => x.client_id === clientId))?.riders.find((x) => x.client_id === clientId);
   let next = runs.map((r) =>
     r.run === run && r.riders.some((x) => x.client_id === clientId) ? { ...r, riders: renumber(r.riders.filter((x) => x.client_id !== clientId)) } : r,
   );
@@ -34,7 +36,7 @@ export function placeRider(
     if (r.key !== toKey) return r;
     const list = [...r.riders];
     const at = index == null || index < 0 || index > list.length ? list.length : index;
-    list.splice(at, 0, { client_id: clientId, direction: dirOf(run), seq: 0 });
+    list.splice(at, 0, { ...(before ?? {}), client_id: clientId, direction: dirOf(run), seq: 0 });
     return { ...r, riders: renumber(list) };
   });
 }

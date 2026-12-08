@@ -130,7 +130,15 @@ export type DailyAttendance = {
   note: string;
 };
 
-export type DailyRunRider = { client_id: number; direction: "pickup" | "dropoff"; seq: number };
+export type DailyRunRider = {
+  client_id: number;
+  direction: "pickup" | "dropoff";
+  seq: number;
+  /** お迎え・お送りの時刻の目安（送迎テンプレートから。無くてもよい） */
+  time?: string;
+  /** 特記事項（TEL・カギ・歩行器など。送迎テンプレートから） */
+  note?: string;
+};
 
 export type DailyRun = {
   key: string;

@@ -19,6 +19,7 @@ import { normalizeName } from "./import";
 import { displayNames, fullNameOf } from "./staff-name";
 import { getAccount, isHq } from "./account";
 import { isEmptySlotNote } from "./slot-notes";
+import type { TemplateGroup } from "./transport-template";
 import { driverGroupOf, type TransportHistory } from "./transport";
 import type { TrainingHistory } from "./timetable";
 import type {
@@ -845,4 +846,20 @@ const byOf = (data: unknown) => String((data as { _by?: string } | null)?._by ??
 export async function counts() {
   const [stores, staff, clients] = await Promise.all([api.list("stores"), api.list("staff"), api.list("clients")]);
   return { stores: stores.length, staff: staff.length, clients: clients.length };
+}
+
+// ---------------- 送迎テンプレート（曜日ごとの送迎の組み方） ----------------
+/** その店舗の曜日ごとのテンプレート（曜日 0〜6 → 組の一覧） */
+export async function listTemplates(storeId: number): Promise<Map<number, TemplateGroup[]>> {
+  const docs = await api.list<{ groups?: TemplateGroup[] }>("templates", { prefix: `${storeId}:` });
+  return new Map(docs.map((d) => [Number(d.id.split(":")[1]), d.data.groups ?? []]));
+}
+/** 曜日ごとのテンプレートを保存する（空の曜日は消す） */
+export async function saveTemplates(storeId: number, byWeekday: Map<number, TemplateGroup[]>) {
+  const ops: BatchOp[] = [];
+  for (const [wd, groups] of byWeekday) {
+    const clean = groups.filter((g) => g.riders.length > 0);
+    ops.push(clean.length ? put("templates", `${storeId}:${wd}`, { store_id: storeId, weekday: wd, groups: clean }) : del("templates", `${storeId}:${wd}`));
+  }
+  await api.batch(ops);
 }

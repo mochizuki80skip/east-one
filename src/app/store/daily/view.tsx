@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { buildHistories, getDaily, getStore, listClientsWithSlots, listRoutes, listStaff, listVehicles, scheduledAttendance } from "@/lib/data";
+import { buildHistories, getDaily, getStore, listClientsWithSlots, listRoutes, listStaff, listTemplates, listVehicles, scheduledAttendance } from "@/lib/data";
 import { addDays, formatDateJa } from "@/lib/date";
 import { splitList } from "@/lib/constants";
 import { hasPoint } from "@/lib/geo";
@@ -16,7 +16,7 @@ import { useQuery } from "@/components/useQuery";
 export default function DailyView() {
   const { store: sid, date } = useQuery();
   const { data, error } = useLoad(async () => {
-    const [store, staff, clients, routes, vehicles, detail, history] = await Promise.all([
+    const [store, staff, clients, routes, vehicles, detail, history, templates] = await Promise.all([
       getStore(sid),
       listStaff({ storeId: sid, activeOnly: true }),
       listClientsWithSlots(sid, { includeEnded: true }),
@@ -24,8 +24,9 @@ export default function DailyView() {
       listVehicles(sid),
       getDaily(sid, date),
       buildHistories(sid, date),
+      listTemplates(sid).catch(() => new Map()),
     ]);
-    return { store, staff, clients, routes, vehicles, detail, history };
+    return { store, staff, clients, routes, vehicles, detail, history, template: templates.get(new Date(`${date}T00:00:00`).getDay()) ?? null };
   }, [sid, date]);
 
   const nav = (
@@ -40,7 +41,7 @@ export default function DailyView() {
     </div>
   );
   if (!data) return <Loading error={error} />;
-  const { store, staff, clients, routes, vehicles, detail, history } = data;
+  const { store, staff, clients, routes, vehicles, detail, history, template } = data;
   if (!store) return <Notice>店舗が見つかりません。</Notice>;
   const routeName = new Map(routes.map((r) => [r.id, r.name]));
   const closed = splitList(store.closed_weekdays).map(Number).includes(new Date(`${date}T00:00:00`).getDay());
@@ -68,6 +69,7 @@ export default function DailyView() {
           point: hasPoint(c) ? { lat: c.lat, lng: c.lng } : null,
         }))}
         origin={hasPoint(store) ? { lat: store.lat, lng: store.lng } : null}
+        template={template}
         vehicles={vehicles
           .filter((v) => v.active)
           .map((v) => ({ id: v.id, name: v.name, capacity: v.capacity, wheelchairSeats: v.wheelchair_seats ?? 0, driverIds: splitList(v.driver_ids).map(Number) }))}

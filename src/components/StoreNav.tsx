@@ -11,6 +11,7 @@ export default function StoreNav({ storeId }: { storeId: number }) {
     { href: links.daily(storeId, todayStr()), match: "/store/daily", label: "日々のスケジュール" },
     { href: links.shifts(storeId, currentYm()), match: "/store/shifts", label: "シフト" },
     { href: links.weekly(storeId), match: "/store/weekly", label: "曜日別利用者" },
+    { href: links.templates(storeId), match: "/store/templates", label: "送迎テンプレート" },
     { href: links.clients(storeId), match: "/store/clients", label: "利用者" },
     { href: links.monthly(storeId, currentYm()), match: "/store/monthly", label: "月次報告" },
     { href: links.settings(storeId), match: "/store/settings", label: "店舗設定" },

@@ -67,7 +67,7 @@ export default function DailyPrintView() {
                 <td className={cell}>
                   {[...r.riders]
                     .sort((a, b) => a.seq - b.seq)
-                    .map((x) => cn(x.client_id))
+                    .map((x) => `${x.time ? `${x.time} ` : ""}${cn(x.client_id)}${x.note ? `(${x.note})` : ""}`)
                     .join("　")}
                 </td>
               </tr>
